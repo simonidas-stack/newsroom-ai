@@ -85,11 +85,82 @@ export default {
           .prepare("SELECT COUNT(*) AS total FROM articles")
           .first();
 
+        const carousels = await env.DB
+          .prepare("SELECT COUNT(*) AS total FROM carousels")
+          .first();
+
         return Response.json({
           status: "ok",
           database: "connected",
           sources: sources.total,
-          articles: articles.total
+          articles: articles.total,
+          carousels: carousels.total
+        });
+      } catch (error) {
+        return Response.json({
+          status: "error",
+          message: error.message
+        }, { status: 500 });
+      }
+    }
+
+    if (url.pathname === "/api/articles") {
+      try {
+        const requestedLimit = Number(url.searchParams.get("limit")) || 100;
+        const limit = Math.min(Math.max(requestedLimit, 1), 200);
+
+        const status = url.searchParams.get("status");
+        const category = url.searchParams.get("category");
+
+        let query = `
+          SELECT
+            articles.id,
+            articles.title,
+            articles.url,
+            articles.summary,
+            articles.category,
+            articles.published_at,
+            articles.discovered_at,
+            articles.status,
+            sources.name AS source_name
+          FROM articles
+          LEFT JOIN sources ON articles.source_id = sources.id
+        `;
+
+        const conditions = [];
+        const values = [];
+
+        if (status) {
+          conditions.push("articles.status = ?");
+          values.push(status);
+        }
+
+        if (category) {
+          conditions.push("articles.category = ?");
+          values.push(category);
+        }
+
+        if (conditions.length) {
+          query += " WHERE " + conditions.join(" AND ");
+        }
+
+        query += " ORDER BY articles.discovered_at DESC LIMIT ?";
+        values.push(limit);
+
+        const result = await env.DB
+          .prepare(query)
+          .bind(...values)
+          .all();
+
+        const total = await env.DB
+          .prepare("SELECT COUNT(*) AS total FROM articles")
+          .first();
+
+        return Response.json({
+          status: "ok",
+          total: total.total,
+          returned: result.results.length,
+          articles: result.results
         });
       } catch (error) {
         return Response.json({
