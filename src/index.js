@@ -1,3 +1,76 @@
+function decodeEntities(value = "") {
+  return value
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, n) =>
+      String.fromCodePoint(parseInt(n, 16))
+    );
+}
+
+function cleanText(value = "") {
+  return decodeEntities(value)
+    .replace(/<[^>]*>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 3000);
+}
+
+function getTag(xml, tag) {
+  const escaped = tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const regex = new RegExp(
+    `<(?:[\\w.-]+:)?${escaped}\\b[^>]*>([\\s\\S]*?)<\\/(?:[\\w.-]+:)?${escaped}\\s*>`,
+    "i"
+  );
+  return xml.match(regex)?.[1] || "";
+}
+
+function parseItems(xml) {
+  const matches = xml.match(
+    /<(?:[\w.-]+:)?(?:item|entry)\b[^>]*>[\s\S]*?<\/(?:[\w.-]+:)?(?:item|entry)\s*>/gi
+  ) || [];
+
+  return matches.slice(0, 20).map(item => {
+    const title = cleanText(getTag(item, "title"));
+    const description =
+      getTag(item, "description") ||
+      getTag(item, "summary") ||
+      getTag(item, "content");
+
+    const rssLink = cleanText(getTag(item, "link"));
+
+    const atomLink = item.match(
+      /<(?:[\w.-]+:)?link\b[^>]*href=["']([^"']+)["'][^>]*\/?>/i
+    )?.[1] || "";
+
+    const url = decodeEntities(rssLink || atomLink).trim();
+
+    const published =
+      cleanText(getTag(item, "pubDate")) ||
+      cleanText(getTag(item, "published")) ||
+      cleanText(getTag(item, "updated"));
+
+    let publishedAt = null;
+    if (published) {
+      const parsedDate = new Date(published);
+      if (!Number.isNaN(parsedDate.getTime())) {
+        publishedAt = parsedDate.toISOString();
+      }
+    }
+
+    return {
+      title,
+      url,
+      summary: cleanText(description),
+      published_at: publishedAt
+    };
+  }).filter(item => item.title && item.url);
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -62,6 +135,89 @@ export default {
         return Response.json({
           status: "test_completed",
           feeds
+        });
+      } catch (error) {
+        return Response.json({
+          status: "error",
+          message: error.message
+        }, { status: 500 });
+      }
+    }
+
+    if (url.pathname === "/api/scan") {
+      try {
+        const result = await env.DB
+          .prepare("SELECT id, name, url, category FROM sources WHERE active = 1")
+          .all();
+
+        const report = [];
+
+        for (const source of result.results) {
+          try {
+            const response = await fetch(source.url, {
+              headers: {
+                "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml"
+              }
+            });
+
+            if (!response.ok) {
+              throw new Error(`HTTP ${response.status}`);
+            }
+
+            const xml = await response.text();
+
+            if (!/<rss\b|<feed\b|<rdf:RDF\b/i.test(xml)) {
+              throw new Error("Odpowiedź nie jest kanałem RSS/Atom");
+            }
+
+            const items = parseItems(xml);
+            let added = 0;
+
+            for (const item of items) {
+              const insert = await env.DB
+                .prepare(`
+                  INSERT OR IGNORE INTO articles
+                  (source_id, title, url, summary, category, published_at)
+                  VALUES (?, ?, ?, ?, ?, ?)
+                `)
+                .bind(
+                  source.id,
+                  item.title,
+                  item.url,
+                  item.summary,
+                  source.category || null,
+                  item.published_at
+                )
+                .run();
+
+              added += insert.meta?.changes || 0;
+            }
+
+            report.push({
+              source: source.name,
+              found: items.length,
+              added,
+              duplicates: items.length - added,
+              status: "ok"
+            });
+          } catch (error) {
+            report.push({
+              source: source.name,
+              status: "error",
+              message: error.message
+            });
+          }
+        }
+
+        const totalAdded = report.reduce(
+          (sum, item) => sum + (item.added || 0), 0
+        );
+
+        return Response.json({
+          status: "scan_completed",
+          total_sources: result.results.length,
+          total_added: totalAdded,
+          report
         });
       } catch (error) {
         return Response.json({
