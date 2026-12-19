@@ -1,82 +1,348 @@
-
 <!DOCTYPE html>
 <html lang="pl">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>NEWSROOM AI</title>
+<title>NEWSROOM AI – Panel redakcyjny</title>
 <style>
-*{box-sizing:border-box}
-body{margin:0;background:#f1f5f9;color:#172033;font-family:Arial,sans-serif}
-header{background:#172554;color:white;padding:25px max(5%,20px)}
-header h1{margin:0;font-size:27px;letter-spacing:1px}
-header p{color:#bfdbfe;margin:8px 0 0}
-main{max-width:1100px;margin:30px auto;padding:0 18px}
-h2{font-size:19px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:15px}
-.card{background:white;border-radius:12px;padding:20px;box-shadow:0 2px 8px #0000000a}
-.number{font-size:30px;font-weight:bold;color:#1d4ed8}
-.small{color:#64748b;font-size:13px}
-.times{display:flex;gap:12px;flex-wrap:wrap}
-.time{background:#dbeafe;color:#1e40af;padding:10px 18px;border-radius:9px;font-weight:bold}
-.categories{display:flex;gap:9px;flex-wrap:wrap}
-.tag{background:#e2e8f0;padding:9px 13px;border-radius:20px;font-size:13px}
-.status{color:#15803d;font-weight:bold}
-footer{text-align:center;color:#94a3b8;padding:30px;font-size:12px}
+:root {
+  --bg:#0b1020;
+  --panel:#141c30;
+  --panel2:#1a2540;
+  --text:#edf2ff;
+  --muted:#91a0bd;
+  --line:#293653;
+  --accent:#7c9cff;
+  --green:#4bd6a0;
+  --red:#ff7777;
+}
+* { box-sizing:border-box; }
+body {
+  margin:0;
+  background:var(--bg);
+  color:var(--text);
+  font-family:Arial,sans-serif;
+}
+header {
+  padding:25px 5%;
+  border-bottom:1px solid var(--line);
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:15px;
+  flex-wrap:wrap;
+}
+.logo { font-size:23px; font-weight:800; letter-spacing:1px; }
+.logo span { color:var(--accent); }
+.subtitle { color:var(--muted); font-size:13px; margin-top:5px; }
+main { max-width:1250px; margin:auto; padding:28px 5%; }
+.top {
+  display:flex; justify-content:space-between;
+  align-items:center; gap:15px; flex-wrap:wrap;
+  margin-bottom:22px;
+}
+h1 { font-size:25px; margin:0 0 7px; }
+.muted { color:var(--muted); font-size:13px; }
+button {
+  background:var(--accent); color:#081020;
+  border:0; border-radius:9px; padding:12px 18px;
+  font-weight:700; cursor:pointer;
+}
+button:disabled { opacity:.5; cursor:wait; }
+.stats {
+  display:grid; grid-template-columns:repeat(3,1fr);
+  gap:14px; margin:22px 0;
+}
+.stat {
+  background:var(--panel); border:1px solid var(--line);
+  border-radius:13px; padding:20px;
+}
+.stat-label { color:var(--muted); font-size:13px; }
+.stat-number { font-size:30px; font-weight:800; margin-top:9px; }
+.toolbar {
+  display:flex; gap:10px; flex-wrap:wrap;
+  background:var(--panel); padding:15px;
+  border:1px solid var(--line); border-radius:13px;
+  margin:22px 0;
+}
+input,select {
+  background:var(--bg); color:var(--text);
+  border:1px solid var(--line); border-radius:8px;
+  padding:12px; min-width:170px; flex:1;
+}
+.articles { display:grid; gap:13px; }
+.article {
+  background:var(--panel); border:1px solid var(--line);
+  border-radius:12px; padding:19px;
+}
+.article h3 { margin:10px 0; font-size:17px; line-height:1.4; }
+.meta {
+  display:flex; flex-wrap:wrap; gap:9px;
+  color:var(--muted); font-size:12px;
+}
+.tag {
+  color:#b8c9ff; background:#253457;
+  border-radius:20px; padding:5px 9px;
+}
+.summary {
+  color:#c0cbe0; font-size:14px;
+  line-height:1.6; margin:12px 0;
+}
+.article a { color:var(--accent); text-decoration:none; font-size:13px; }
+.article a:hover { text-decoration:underline; }
+.empty,.message {
+  padding:30px; text-align:center;
+  color:var(--muted); background:var(--panel);
+  border:1px solid var(--line); border-radius:12px;
+}
+.status { color:var(--green); font-size:13px; }
+.error { color:var(--red); }
+footer {
+  padding:25px 5%; color:var(--muted);
+  font-size:12px; text-align:center;
+}
+@media(max-width:650px) {
+  .stats { grid-template-columns:1fr; }
+  main { padding:22px 4%; }
+  header { padding:20px 4%; }
+  .top button { width:100%; }
+}
 </style>
 </head>
 <body>
+
 <header>
-<h1>NEWSROOM AI</h1>
-<p>Twoja automatyczna redakcja informacji</p>
+  <div>
+    <div class="logo">NEWSROOM <span>AI</span></div>
+    <div class="subtitle">Twoja automatyczna redakcja informacji</div>
+  </div>
+  <div class="status" id="connection">Łączenie z bazą danych...</div>
 </header>
+
 <main>
-<h2>Panel redakcyjny</h2>
-<div class="grid">
-<div class="card">
-<div class="number">4</div>
-<strong>Skanowania dziennie</strong>
-<p class="small">Automatyczny monitoring źródeł</p>
-</div>
-<div class="card">
-<div class="number">0</div>
-<strong>Znalezione tematy</strong>
-<p class="small">Oczekiwanie na pierwszy skan</p>
-</div>
-<div class="card">
-<div class="number">0</div>
-<strong>Gotowe karuzele</strong>
-<p class="small">Materiały do publikacji</p>
-</div>
-</div>
+  <section class="top">
+    <div>
+      <h1>Panel redakcyjny</h1>
+      <div class="muted">Przeglądaj, wyszukuj i zbieraj najnowsze informacje.</div>
+    </div>
+    <button id="scanButton" onclick="scanNow()">↻ Skanuj teraz</button>
+  </section>
 
-<h2>Harmonogram skanowania</h2>
-<div class="card times">
-<div class="time">07:00</div>
-<div class="time">11:00</div>
-<div class="time">15:00</div>
-<div class="time">19:00</div>
-</div>
+  <section class="stats">
+    <div class="stat">
+      <div class="stat-label">Zebrane artykuły</div>
+      <div class="stat-number" id="articleCount">—</div>
+    </div>
+    <div class="stat">
+      <div class="stat-label">Gotowe karuzele</div>
+      <div class="stat-number" id="carouselCount">—</div>
+    </div>
+    <div class="stat">
+      <div class="stat-label">Aktywne źródła</div>
+      <div class="stat-number" id="sourceCount">—</div>
+    </div>
+  </section>
 
-<h2>Kategorie redakcyjne</h2>
-<div class="card categories">
-<span class="tag">Zdrowie</span>
-<span class="tag">Pieniądze</span>
-<span class="tag">Dom i mieszkania</span>
-<span class="tag">Praca</span>
-<span class="tag">Rodzina</span>
-<span class="tag">Prawo</span>
-<span class="tag">Samorządy</span>
-<span class="tag">Fundusze europejskie</span>
-<span class="tag">Świat</span>
-</div>
+  <div class="toolbar">
+    <input id="search" type="search" placeholder="Szukaj tematów..." oninput="renderArticles()">
+    <select id="category" onchange="renderArticles()">
+      <option value="">Wszystkie kategorie</option>
+    </select>
+    <select id="status" onchange="renderArticles()">
+      <option value="">Wszystkie statusy</option>
+      <option value="new">Nowe</option>
+      <option value="selected">Wybrane</option>
+      <option value="rejected">Odrzucone</option>
+      <option value="draft">Opracowane</option>
+    </select>
+  </div>
 
-<h2>Status redakcji</h2>
-<div class="card">
-<p class="status">● Panel uruchomiony</p>
-<p class="small">Oczekiwanie na konfigurację wyszukiwarki i źródeł informacji.</p>
-</div>
+  <div class="top">
+    <div>
+      <strong>Lista zebranych informacji</strong>
+      <div class="muted" id="resultCount">Ładowanie artykułów...</div>
+    </div>
+    <div class="muted" id="lastUpdate"></div>
+  </div>
+
+  <section class="articles" id="articles">
+    <div class="empty">Pobieranie danych...</div>
+  </section>
 </main>
-<footer>NEWSROOM AI • Wersja 0.1</footer>
+
+<footer>
+  NEWSROOM AI · Panel redakcyjny · Wersja 0.2
+</footer>
+
+<script>
+let allArticles = [];
+
+async function loadData() {
+  const connection = document.getElementById("connection");
+  try {
+    const [statusResponse, articlesResponse] = await Promise.all([
+      fetch("/api/status"),
+      fetch("/api/articles?limit=200")
+    ]);
+
+    if (!statusResponse.ok || !articlesResponse.ok) {
+      throw new Error("Nie udało się pobrać danych z serwera.");
+    }
+
+    const status = await statusResponse.json();
+    const data = await articlesResponse.json();
+
+    if (status.status !== "ok" || data.status !== "ok") {
+      throw new Error("Serwer zwrócił nieprawidłową odpowiedź.");
+    }
+
+    allArticles = data.articles || [];
+
+    document.getElementById("articleCount").textContent =
+      status.articles ?? allArticles.length;
+    document.getElementById("carouselCount").textContent =
+      status.carousels ?? "0";
+    document.getElementById("sourceCount").textContent =
+      status.sources ?? "—";
+
+    connection.textContent = "● Połączono z bazą danych";
+    connection.className = "status";
+
+    populateCategories();
+    renderArticles();
+
+    document.getElementById("lastUpdate").textContent =
+      "Ostatnie odświeżenie: " + new Date().toLocaleTimeString("pl-PL");
+
+  } catch (error) {
+    connection.textContent = "● Błąd połączenia";
+    connection.className = "status error";
+    document.getElementById("articles").innerHTML =
+      '<div class="empty error">' + escapeHTML(error.message) + '</div>';
+  }
+}
+
+function populateCategories() {
+  const select = document.getElementById("category");
+  const current = select.value;
+  const categories = [...new Set(
+    allArticles.map(a => a.category).filter(Boolean)
+  )].sort();
+
+  select.innerHTML = '<option value="">Wszystkie kategorie</option>';
+
+  categories.forEach(category => {
+    const option = document.createElement("option");
+    option.value = category;
+    option.textContent = category;
+    select.appendChild(option);
+  });
+
+  select.value = current;
+}
+
+function renderArticles() {
+  const query = document.getElementById("search").value.toLowerCase().trim();
+  const category = document.getElementById("category").value;
+  const status = document.getElementById("status").value;
+
+  const filtered = allArticles.filter(article => {
+    const text = [
+      article.title, article.summary,
+      article.source_name, article.category
+    ].join(" ").toLowerCase();
+
+    return (!query || text.includes(query)) &&
+      (!category || article.category === category) &&
+      (!status || article.status === status);
+  });
+
+  document.getElementById("resultCount").textContent =
+    "Wyświetlono " + filtered.length + " z " + allArticles.length + " artykułów";
+
+  const container = document.getElementById("articles");
+
+  if (!filtered.length) {
+    container.innerHTML = '<div class="empty">Nie znaleziono artykułów spełniających kryteria.</div>';
+    return;
+  }
+
+  container.innerHTML = filtered.map(article => {
+    const date = article.published_at
+      ? new Date(article.published_at).toLocaleDateString("pl-PL")
+      : "Brak daty";
+
+    return `
+      <article class="article">
+        <div class="meta">
+          <span class="tag">${escapeHTML(article.category || "Bez kategorii")}</span>
+          <span>${escapeHTML(article.source_name || "Nieznane źródło")}</span>
+          <span>${escapeHTML(date)}</span>
+        </div>
+        <h3>${escapeHTML(article.title || "Bez tytułu")}</h3>
+        ${article.summary
+          ? `<div class="summary">${escapeHTML(article.summary)}</div>`
+          : '<div class="summary">Brak opisu w źródle.</div>'}
+        <div class="meta">
+          <span>Status: ${escapeHTML(article.status || "new")}</span>
+        </div>
+        ${article.url
+          ? `<p><a href="${safeURL(article.url)}" target="_blank" rel="noopener noreferrer">Otwórz oryginalny artykuł ↗</a></p>`
+          : ""}
+      </article>
+    `;
+  }).join("");
+}
+
+function escapeHTML(value) {
+  return String(value).replace(/[&<>"']/g, char => ({
+    "&":"&amp;", "<":"&lt;", ">":"&gt;",
+    '"':"&quot;", "'":"&#39;"
+  })[char]);
+}
+
+function safeURL(value) {
+  try {
+    const url = new URL(value);
+    return ["http:", "https:"].includes(url.protocol)
+      ? escapeHTML(url.href) : "#";
+  } catch {
+    return "#";
+  }
+}
+
+async function scanNow() {
+  const button = document.getElementById("scanButton");
+  button.disabled = true;
+  button.textContent = "Skanowanie...";
+
+  document.getElementById("articles").innerHTML =
+    '<div class="message">Trwa pobieranie nowych informacji ze źródeł RSS. Poczekaj...</div>';
+
+  try {
+    const response = await fetch("/api/scan");
+    const result = await response.json();
+
+    if (!response.ok || result.status !== "scan_completed") {
+      throw new Error(result.error || "Skanowanie nie powiodło się.");
+    }
+
+    await loadData();
+
+    button.textContent = "Zebrano " + result.total_added + " nowych";
+    setTimeout(() => { button.textContent = "↻ Skanuj teraz"; }, 4000);
+
+  } catch (error) {
+    document.getElementById("articles").innerHTML =
+      '<div class="empty error">' + escapeHTML(error.message) + '</div>';
+    button.textContent = "Błąd skanowania";
+    setTimeout(() => { button.textContent = "↻ Skanuj teraz"; }, 4000);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+loadData();
+</script>
 </body>
 </html>
