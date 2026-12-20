@@ -103,7 +103,112 @@ export default {
         }, { status: 500 });
       }
     }
-if (url.pathname === "/api/test-mz") {
+if (url.pathname === "/api/test-mz-parse") {
+  try {
+    const response = await fetch(
+      "https://www.gov.pl/web/zdrowie/wiadomosci",
+      {
+        headers: {
+          "User-Agent": "NEWSROOM-AI/1.0",
+          "Accept": "text/html"
+        }
+      }
+    );
+
+    if (!response.ok) {
+      return Response.json({
+        status: "error",
+        http_status: response.status
+      });
+    }
+
+    const html = await response.text();
+
+    const listMatch = html.match(
+      /<div class="art-prev[^"]*"[^>]*>[\s\S]*?<ul[^>]*>([\s\S]*?)<\/ul>/i
+    );
+
+    if (!listMatch) {
+      return Response.json({
+        status: "error",
+        message: "Nie znaleziono listy artykułów"
+      });
+    }
+
+    function clean(value) {
+      return value
+        .replace(/<[^>]*>/g, " ")
+        .replace(/&nbsp;/gi, " ")
+        .replace(/&amp;/gi, "&")
+        .replace(/&quot;/gi, '"')
+        .replace(/&#39;|&apos;/gi, "'")
+        .replace(/&ndash;/gi, "–")
+        .replace(/&mdash;/gi, "—")
+        .replace(/&hellip;/gi, "…")
+        .replace(/\s+/g, " ")
+        .trim();
+    }
+
+    const articles = [];
+
+    const items = listMatch[1].matchAll(
+      /<li\b[^>]*>([\s\S]*?)<\/li>/gi
+    );
+
+    for (const item of items) {
+      const content = item[1];
+
+      const titleMatch = content.match(
+        /<div class="title"[^>]*>\s*<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i
+      );
+
+      const dateMatch = content.match(
+        /<span class="date"[^>]*>([\s\S]*?)<\/span>/i
+      );
+
+      const introMatch = content.match(
+        /<div class="intro"[^>]*>([\s\S]*?)<\/div>/i
+      );
+
+      if (!titleMatch) continue;
+
+      const articleUrl = new URL(
+        titleMatch[1],
+        "https://www.gov.pl"
+      );
+
+      if (
+        articleUrl.hostname !== "www.gov.pl" ||
+        !articleUrl.pathname.startsWith("/web/zdrowie/")
+      ) {
+        continue;
+      }
+
+      articles.push({
+        title: clean(titleMatch[2]),
+        url: articleUrl.href,
+        published_at: dateMatch ? clean(dateMatch[1]) : null,
+        summary: introMatch ? clean(introMatch[1]) : ""
+      });
+
+      if (articles.length >= 10) break;
+    }
+
+    return Response.json({
+      status: "test_completed",
+      source: "Ministerstwo Zdrowia",
+      articles_found: articles.length,
+      articles
+    });
+
+  } catch (error) {
+    return Response.json({
+      status: "error",
+      message: error.message
+    }, { status: 500 });
+  }
+}
+    if (url.pathname === "/api/test-mz") {
   try {
     const response = await fetch(
       "https://www.gov.pl/web/zdrowie/wiadomosci",
