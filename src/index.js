@@ -174,6 +174,7 @@ async function fetchMZArticles(limit = 20) {
 function isMZSource(source) {
   return source.url.replace(/\/$/, "") === MZ_URL;
 }
+
 const NFZ_URL = "https://www.nfz.gov.pl/aktualnosci/aktualnosci-centrali/";
 
 function parseNFZDate(value) {
@@ -255,6 +256,475 @@ function isNFZSource(source) {
   return source.url.replace(/\/$/, "") ===
     NFZ_URL.replace(/\/$/, "");
 }
+
+// ==========================================
+// PEŁNE TREŚCI ARTYKUŁÓW I ZAŁĄCZNIKI
+// ==========================================
+
+const CONTENT_ALLOWED_DOMAINS = [
+  "gov.pl",
+  "uokik.gov.pl",
+  "nfz.gov.pl",
+  "zus.pl",
+  "stat.gov.pl",
+  "ure.gov.pl",
+  "pap.pl"
+];
+
+const CONTENT_MAX_HTML_BYTES = 2_000_000;
+const CONTENT_MAX_PDF_BYTES = 10_000_000;
+const CONTENT_MAX_PDFS_PER_ARTICLE = 8;
+const CONTENT_MAX_TEXT_CHARS = 150_000;
+
+function isAllowedContentHost(hostname) {
+  const host = String(hostname || "").toLowerCase();
+  if (!host || host === "localhost" || host.endsWith(".localhost")) return false;
+  if (/^(\d{1,3}\.){3}\d{1,3}$/.test(host) || host.includes(":")) return false;
+
+  return CONTENT_ALLOWED_DOMAINS.some(domain =>
+    host === domain || host.endsWith("." + domain)
+  );
+}
+
+function safeContentUrl(value, baseUrl) {
+  try {
+    const parsed = new URL(value, baseUrl);
+    if (!["http:", "https:"].includes(parsed.protocol)) return null;
+    if (!isAllowedContentHost(parsed.hostname)) return null;
+    if (parsed.username || parsed.password) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchContentResponse(value, baseUrl, accept, maxBytes) {
+  let target = safeContentUrl(value, baseUrl);
+  if (!target) throw new Error("Adres materiału spoza dozwolonej listy źródeł");
+
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const response = await fetch(target.href, {
+      method: "GET",
+      redirect: "manual",
+      headers: {
+        "User-Agent": "NEWSROOM-AI/1.0",
+        "Accept": accept
+      }
+    });
+
+    if ([301, 302, 303, 307, 308].includes(response.status)) {
+      const location = response.headers.get("location");
+      if (!location) throw new Error("Przekierowanie bez adresu docelowego");
+      target = safeContentUrl(location, target.href);
+      if (!target) throw new Error("Przekierowanie poza dozwolone domeny");
+      continue;
+    }
+
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status} podczas pobierania materiału`);
+    }
+
+    const declaredLength = Number(response.headers.get("content-length") || 0);
+    if (declaredLength > maxBytes) {
+      throw new Error(`Materiał przekracza limit ${maxBytes} bajtów`);
+    }
+
+    const buffer = await response.arrayBuffer();
+    if (buffer.byteLength > maxBytes) {
+      throw new Error(`Materiał przekracza limit ${maxBytes} bajtów`);
+    }
+
+    return {
+      response,
+      url: target.href,
+      bytes: new Uint8Array(buffer)
+    };
+  }
+
+  throw new Error("Przekroczono limit przekierowań");
+}
+
+function decodeHtmlText(value = "") {
+  return decodeEntities(String(value))
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
+    .replace(/<noscript\b[^>]*>[\s\S]*?<\/noscript>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/[\u00a0\t\r\n]+/g, " ")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
+function extractHtmlArticle(html, pageUrl) {
+  const title =
+    html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i)?.[1] ||
+    html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1] ||
+    "";
+
+  const anchors = [];
+  const anchorRegex = /<a\b([^>]*)>([\s\S]*?)<\/a>/gi;
+  let anchorMatch;
+
+  while ((anchorMatch = anchorRegex.exec(html)) !== null) {
+    const href = anchorMatch[1].match(/\bhref\s*=\s*["']([^"']+)["']/i)?.[1];
+    if (!href) continue;
+
+    const label = decodeHtmlText(anchorMatch[2]).slice(0, 300);
+    const resolved = safeContentUrl(decodeEntities(href), pageUrl);
+    if (!resolved) continue;
+
+    const labelLower = label.toLowerCase();
+    const hrefLower = resolved.href.toLowerCase();
+    const looksLikePdf =
+      /\.pdf(?:$|[?#])/i.test(hrefLower) ||
+      /\b(pdf|raport|wykaz|sprawozdanie|protok[oó]ł|dokument|pobierz)\b/i.test(labelLower) ||
+      /\/download\//i.test(resolved.pathname);
+
+    if (looksLikePdf) {
+      anchors.push({
+        title: label || "Dokument PDF",
+        url: resolved.href,
+        type: "pdf"
+      });
+    }
+  }
+
+  let contentHtml = html
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<(script|style|noscript|svg|nav|header|footer|aside|form|button)\b[^>]*>[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<(iframe|video|audio)\b[^>]*>[\s\S]*?<\/\1>/gi, " ");
+
+  const mainMatch =
+    contentHtml.match(/<main\b[^>]*>([\s\S]*?)<\/main>/i) ||
+    contentHtml.match(/<article\b[^>]*>([\s\S]*?)<\/article>/i);
+
+  if (mainMatch) contentHtml = mainMatch[1];
+
+  const text = decodeHtmlText(contentHtml).slice(0, CONTENT_MAX_TEXT_CHARS);
+
+  const uniqueDocuments = [];
+  const seen = new Set();
+
+  for (const document of anchors) {
+    if (seen.has(document.url)) continue;
+    seen.add(document.url);
+    uniqueDocuments.push(document);
+  }
+
+  return {
+    title: decodeHtmlText(title).slice(0, 500),
+    content: text,
+    documents: uniqueDocuments.slice(0, CONTENT_MAX_PDFS_PER_ARTICLE)
+  };
+}
+
+function bytesToLatin1(bytes) {
+  let output = "";
+  const chunkSize = 8192;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    output += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return output;
+}
+
+function decodePdfLiteral(value) {
+  let result = "";
+  for (let i = 0; i < value.length; i++) {
+    const char = value[i];
+    if (char !== "\\") {
+      result += char;
+      continue;
+    }
+
+    const next = value[++i];
+    if (next === undefined) break;
+
+    if (next === "n") result += "\n";
+    else if (next === "r") result += "\r";
+    else if (next === "t") result += "\t";
+    else if (next === "b") result += "\b";
+    else if (next === "f") result += "\f";
+    else if (next === "\n") continue;
+    else if (next === "\r") {
+      if (value[i + 1] === "\n") i++;
+    } else if (/[0-7]/.test(next)) {
+      let octal = next;
+      for (let j = 0; j < 2 && /[0-7]/.test(value[i + 1] || ""); j++) {
+        octal += value[++i];
+      }
+      result += String.fromCharCode(parseInt(octal, 8));
+    } else {
+      result += next;
+    }
+  }
+  return result;
+}
+  return result;
+}
+
+function decodePdfHex(value) {
+  const hex = value.replace(/\s/g, "");
+  if (!hex) return "";
+  const padded = hex.length % 2 ? hex + "0" : hex;
+  const bytes = new Uint8Array(padded.length / 2);
+
+  for (let i = 0; i < bytes.length; i++) {
+    bytes[i] = parseInt(padded.slice(i * 2, i * 2 + 2), 16) || 0;
+  }
+
+  if (bytes.length >= 2 && bytes[0] === 0xFE && bytes[1] === 0xFF) {
+    let output = "";
+    for (let i = 2; i + 1 < bytes.length; i += 2) {
+      output += String.fromCharCode((bytes[i] << 8) | bytes[i + 1]);
+    }
+    return output;
+  }
+
+  return bytesToLatin1(bytes);
+}
+
+function extractPdfTextOperators(streamText) {
+  const output = [];
+  const textBlocks = streamText.match(/BT[\s\S]*?ET/g) || [];
+
+  for (const block of textBlocks) {
+    const tokenRegex = /\(((?:\\.|[^\\)])*)\)\s*Tj|<([0-9a-f\s]+)>\s*Tj|\[((?:[\s\S])*?)\]\s*TJ/g;
+    let match;
+
+    while ((match = tokenRegex.exec(block)) !== null) {
+      if (match[1] !== undefined) {
+        output.push(decodePdfLiteral(match[1]));
+      } else if (match[2] !== undefined) {
+        output.push(decodePdfHex(match[2]));
+      } else if (match[3] !== undefined) {
+        const arrayTokens = /\(((?:\\.|[^\\)])*)\)|<([0-9a-f\s]+)>/gi;
+        let part;
+        while ((part = arrayTokens.exec(match[3])) !== null) {
+          output.push(part[1] !== undefined
+            ? decodePdfLiteral(part[1])
+            : decodePdfHex(part[2]));
+        }
+      }
+    }
+    output.push("\n");
+  }
+
+  return output.join(" ")
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, " ")
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n\s*/g, "\n")
+    .trim();
+}
+
+async function inflatePdfStream(bytes) {
+  if (typeof DecompressionStream === "undefined") return null;
+
+  try {
+    const stream = new Blob([bytes])
+      .stream()
+      .pipeThrough(new DecompressionStream("deflate"));
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+  } catch {
+    return null;
+  }
+}
+
+async function extractPdfText(bytes) {
+  const binary = bytesToLatin1(bytes);
+  const streamRegex = /stream\r?\n/g;
+  let match;
+  const extracted = [];
+
+  while ((match = streamRegex.exec(binary)) !== null) {
+    const streamStart = match.index + match[0].length;
+    const streamEnd = binary.indexOf("endstream", streamStart);
+    if (streamEnd < 0) continue;
+
+    const dictionaryStart = Math.max(0, binary.lastIndexOf("<<", match.index));
+    const dictionary = binary.slice(dictionaryStart, match.index);
+    const rawEnd = binary[streamEnd - 2] === "\r" && binary[streamEnd - 1] === "\n"
+      ? streamEnd - 2
+      : binary[streamEnd - 1] === "\n" || binary[streamEnd - 1] === "\r"
+        ? streamEnd - 1
+        : streamEnd;
+
+    let streamBytes = bytes.subarray(streamStart, rawEnd);
+
+    if (/\/FlateDecode\b/.test(dictionary)) {
+      const inflated = await inflatePdfStream(streamBytes);
+      if (!inflated) continue;
+      streamBytes = inflated;
+    } else if (/\/Filter\b/.test(dictionary)) {
+      continue;
+    }
+
+    const streamText = bytesToLatin1(streamBytes);
+    const text = extractPdfTextOperators(streamText);
+    if (text) extracted.push(text);
+
+    streamRegex.lastIndex = streamEnd + 9;
+    if (extracted.join("\n").length > CONTENT_MAX_TEXT_CHARS) break;
+  }
+
+  return extracted.join("\\n\\n")
+    .slice(0, CONTENT_MAX_TEXT_CHARS)
+    .trim();
+}
+
+async function saveArticleContent(env, record) {
+  const existing = await env.DB
+    .prepare(`
+      SELECT id FROM article_contents
+      WHERE article_id = ? AND source_url = ?
+      ORDER BY id DESC LIMIT 1
+    `)
+    .bind(record.article_id, record.source_url)
+    .first();
+
+  if (existing) {
+    await env.DB
+      .prepare(`
+        UPDATE article_contents
+        SET content_type = ?, title = ?, content = ?,
+            extraction_status = ?, extracted_at = CURRENT_TIMESTAMP
+        WHERE id = ?
+      `)
+      .bind(
+        record.content_type,
+        record.title || null,
+        record.content || null,
+        record.extraction_status,
+        existing.id
+      )
+      .run();
+
+    return existing.id;
+  }
+
+  const inserted = await env.DB
+    .prepare(`
+      INSERT INTO article_contents
+      (article_id, content_type, title, source_url, content, extraction_status)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `)
+    .bind(
+      record.article_id,
+      record.content_type,
+      record.title || null,
+      record.source_url,
+      record.content || null,
+      record.extraction_status
+    )
+    .run();
+
+  return inserted.meta?.last_row_id || null;
+}
+
+async function fetchAndStoreArticleContent(env, article) {
+  const page = await fetchContentResponse(
+    article.url,
+    article.url,
+    "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1",
+    CONTENT_MAX_HTML_BYTES
+  );
+
+  const contentType = page.response.headers.get("content-type") || "";
+  if (!/html|xhtml/i.test(contentType)) {
+    throw new Error(`Strona artykułu nie zwróciła HTML (${contentType || "brak typu"})`);
+  }
+
+  const html = new TextDecoder("utf-8").decode(page.bytes);
+  const extracted = extractHtmlArticle(html, page.url);
+
+  const webpageId = await saveArticleContent(env, {
+    article_id: article.id,
+    content_type: "webpage",
+    title: extracted.title || article.title,
+    source_url: page.url,
+    content: extracted.content,
+    extraction_status: extracted.content.length >= 80 ? "success" : "short_content"
+  });
+
+  const documents = [];
+  let pdfSaved = 0;
+  let pdfErrors = 0;
+
+  for (const document of extracted.documents) {
+    try {
+      const pdf = await fetchContentResponse(
+        document.url,
+        page.url,
+        "application/pdf,application/octet-stream;q=0.9,*/*;q=0.1",
+        CONTENT_MAX_PDF_BYTES
+      );
+
+      const pdfType = pdf.response.headers.get("content-type") || "";
+      const isPdf = /pdf/i.test(pdfType) ||
+        bytesToLatin1(pdf.bytes.subarray(0, 8)).includes("%PDF");
+
+      if (!isPdf) {
+        documents.push({
+          title: document.title,
+          url: pdf.url,
+          status: "skipped_not_pdf",
+          content_type: pdfType
+        });
+        continue;
+      }
+
+      const pdfText = await extractPdfText(pdf.bytes);
+      const extractionStatus = pdfText.length >= 40
+        ? "success"
+        : "pdf_downloaded_no_text";
+
+      await saveArticleContent(env, {
+        article_id: article.id,
+        content_type: "pdf",
+        title: document.title,
+        source_url: pdf.url,
+        content: pdfText,
+        extraction_status: extractionStatus
+      });
+
+      pdfSaved++;
+      documents.push({
+        title: document.title,
+        url: pdf.url,
+        status: extractionStatus,
+        text_length: pdfText.length
+      });
+    } catch (error) {
+      pdfErrors++;
+      await saveArticleContent(env, {
+        article_id: article.id,
+        content_type: "pdf",
+        title: document.title,
+        source_url: document.url,
+        content: "",
+        extraction_status: "error: " + String(error.message).slice(0, 300)
+      });
+
+      documents.push({
+        title: document.title,
+        url: document.url,
+        status: "error",
+        message: error.message
+      });
+    }
+  }
+
+  return {
+    article_id: article.id,
+    title: article.title,
+    webpage_id: webpageId,
+    webpage_text_length: extracted.content.length,
+    pdf_links_found: extracted.documents.length,
+    pdfs_saved: pdfSaved,
+    pdf_errors: pdfErrors,
+    documents
+  };
+}
+
 // ==========================================
 // SYSTEM PUNKTACJI ARTYKUŁÓW 0–100
 // ==========================================
@@ -293,7 +763,6 @@ function calculateScore(article) {
 
   details.importance = 3;
 
-  // Zdrowie i dostęp do leczenia
   if (includesAny(text, [
     "nfz", "pacjent", "szpital", "lekarz",
     "zdrowie", "leczenie", "badanie", "lek",
@@ -303,7 +772,6 @@ function calculateScore(article) {
     "szczepienie", "szczepionka"
   ])) details.importance += 8;
 
-  // Świadczenia i emerytury
   if (includesAny(text, [
     "swiadczenie", "zasilek", "emerytura",
     "renta", "renta wdowia", "doplat",
@@ -313,7 +781,6 @@ function calculateScore(article) {
     "odszkodowanie", "rekompensata"
   ])) details.importance += 10;
 
-  // Pieniądze i prawa konsumenta
   if (includesAny(text, [
     "konsument", "klient", "reklamacja",
     "nieuczciw", "wprowadzanie w blad",
@@ -327,7 +794,6 @@ function calculateScore(article) {
     "niezgodne z prawem", "przewaga kontraktowa"
   ])) details.importance += 9;
 
-  // Prawo, praca i podatki
   if (includesAny(text, [
     "prawo", "ustawa", "przepis",
     "obowiazek", "uprawnienia", "podat",
@@ -338,7 +804,6 @@ function calculateScore(article) {
     "zasilek", "umowa o prace"
   ])) details.importance += 7;
 
-  // Koszty życia i energia
   if (includesAny(text, [
     "energia", "prad", "elektrycz",
     "gaz", "taryf", "rachunki",
@@ -348,7 +813,6 @@ function calculateScore(article) {
     "ceny zywnosci", "oplaty"
   ])) details.importance += 10;
 
-  // Bezpieczeństwo
   if (includesAny(text, [
     "bezpieczenstwo", "zagrozenie",
     "niebezpieczny produkt", "wycofanie produktu",
@@ -359,7 +823,6 @@ function calculateScore(article) {
     "ostrzezenie", "zatrucie", "wypadek"
   ])) details.importance += 10;
 
-  // Znaczenie kategorii
   if (includesAny(category, [
     "zdrowie", "pacjent", "finans",
     "pieniadze", "swiadczenia", "konsument",
@@ -376,7 +839,6 @@ function calculateScore(article) {
 
   details.usefulness = 2;
 
-  // Bezpośrednie korzyści finansowe
   if (includesAny(text, [
     "zwrot pieniedzy", "zwroci pieniadze",
     "oddaje pieniadze", "rekompensata",
@@ -388,7 +850,6 @@ function calculateScore(article) {
     "33 milion", "milionow zl"
   ])) details.usefulness += 9;
 
-  // Świadczenia i konkretne uprawnienia
   if (includesAny(text, [
     "renta wdowia", "wakacje skladkowe",
     "przeliczy rente", "nie trzeba skladac wniosku",
@@ -397,7 +858,6 @@ function calculateScore(article) {
     "komu przysluguje", "kto moze"
   ])) details.usefulness += 9;
 
-  // Konkretne działanie odbiorcy
   if (includesAny(text, [
     "jak uzyskac", "jak otrzymac",
     "jak zlozyc", "jak sprawdzic",
@@ -407,7 +867,6 @@ function calculateScore(article) {
     "sprawdz", "zglos", "skorzystaj"
   ])) details.usefulness += 7;
 
-  // Nowe usługi i rozwiązania
   if (includesAny(text, [
     "nowa usluga", "nowa funkcja",
     "nowe funkcje", "aplikacja",
@@ -418,7 +877,6 @@ function calculateScore(article) {
     "nowe badania", "nowe leczenie"
   ])) details.usefulness += 7;
 
-  // Ceny, taryfy i konkretne warunki
   if (includesAny(text, [
     "taryfy", "ceny pradu", "ceny gazu",
     "stawki", "oplaty", "rachunki",
@@ -427,7 +885,6 @@ function calculateScore(article) {
     "mln", "mld", "tysiecy", "tys."
   ])) details.usefulness += 6;
 
-  // Zmiany w przepisach
   if (includesAny(text, [
     "zmiana", "nowe zasady", "od 1 stycznia",
     "od 2027", "wchodzi w zycie",
@@ -436,7 +893,6 @@ function calculateScore(article) {
     "zatwierdzila taryfy", "nowa lista"
   ])) details.usefulness += 5;
 
-  // Ostrzeżenia przydatne w codziennym życiu
   if (includesAny(text, [
     "czujniki czadu", "tlenek wegla",
     "wadliwe produkty", "zabawki",
@@ -444,12 +900,10 @@ function calculateScore(article) {
     "niebezpieczny produkt", "kontrola"
   ])) details.usefulness += 7;
 
-  // Brak streszczenia oznacza niepewność, nie brak wartości.
   if (!hasSummary) details.usefulness = Math.max(2, details.usefulness - 1);
 
   details.usefulness = Math.min(25, details.usefulness);
-
-  // ========================================
+    // ========================================
   // 3. POTENCJAŁ TIKTOK: 0–20
   // ========================================
 
@@ -592,13 +1046,27 @@ export default {
           .prepare("SELECT COUNT(*) AS total FROM articles WHERE score IS NOT NULL")
           .first();
 
+        const contentMaterials = await env.DB
+          .prepare("SELECT COUNT(*) AS total FROM article_contents")
+          .first();
+
+        const articlesWithContent = await env.DB
+          .prepare(`
+            SELECT COUNT(DISTINCT article_id) AS total
+            FROM article_contents
+            WHERE extraction_status = 'success'
+          `)
+          .first();
+
         return Response.json({
           status: "ok",
           database: "connected",
           sources: sources.total,
           articles: articles.total,
           scored_articles: scored.total,
-          carousels: carousels.total
+          carousels: carousels.total,
+          content_materials: contentMaterials.total,
+          articles_with_extracted_content: articlesWithContent.total
         });
       } catch (error) {
         return Response.json({
@@ -660,24 +1128,26 @@ export default {
         }, { status: 500 });
       }
     }
-if (url.pathname === "/api/test-nfz-parse") {
-  try {
-    const articles = await fetchNFZArticles(20);
 
-    return Response.json({
-      status: "test_completed",
-      source: "NFZ",
-      articles_found: articles.length,
-      articles
-    });
-  } catch (error) {
-    return Response.json({
-      status: "error",
-      source: "NFZ",
-      message: error.message
-    }, { status: 500 });
-  }
-}
+    if (url.pathname === "/api/test-nfz-parse") {
+      try {
+        const articles = await fetchNFZArticles(20);
+
+        return Response.json({
+          status: "test_completed",
+          source: "NFZ",
+          articles_found: articles.length,
+          articles
+        });
+      } catch (error) {
+        return Response.json({
+          status: "error",
+          source: "NFZ",
+          message: error.message
+        }, { status: 500 });
+      }
+    }
+
     // PUNKTOWANIE ARTYKUŁÓW
 
     if (url.pathname === "/api/score") {
@@ -752,6 +1222,195 @@ if (url.pathname === "/api/test-nfz-parse") {
         }, { status: 500 });
       }
     }
+
+// ==========================================
+// POBIERANIE PEŁNYCH TREŚCI I ZAŁĄCZNIKÓW
+// ==========================================
+
+if (url.pathname === "/api/content-fetch") {
+  if (request.method !== "POST") {
+    return Response.json({
+      status: "error",
+      message: "Użyj metody POST"
+    }, { status: 405 });
+  }
+
+  try {
+    let body = {};
+    try {
+      body = await request.json();
+    } catch {
+      return Response.json({
+        status: "error",
+        message: "Nieprawidłowy JSON w żądaniu"
+      }, { status: 400 });
+    }
+
+    const articleId = body.article_id == null ? null : Number(body.article_id);
+    const requestedLimit = Number(body.limit) || 10;
+    const limit = Math.min(Math.max(requestedLimit, 1), 30);
+    const force = body.force === true;
+
+    if (articleId !== null && (!Number.isInteger(articleId) || articleId <= 0)) {
+      return Response.json({
+        status: "error",
+        message: "Nieprawidłowy identyfikator artykułu"
+      }, { status: 400 });
+    }
+
+    let articlesQuery;
+    let articlesResult;
+
+    if (articleId !== null) {
+      articlesQuery = `
+        SELECT id, title, url
+        FROM articles
+        WHERE id = ?
+        LIMIT 1
+      `;
+      articlesResult = await env.DB.prepare(articlesQuery).bind(articleId).first();
+
+      if (!articlesResult) {
+        return Response.json({
+          status: "error",
+          message: "Nie znaleziono artykułu"
+        }, { status: 404 });
+      }
+    } else {
+      articlesQuery = force
+        ? `
+          SELECT id, title, url
+          FROM articles
+          ORDER BY discovered_at DESC
+          LIMIT ?
+        `
+        : `
+          SELECT a.id, a.title, a.url
+          FROM articles a
+          WHERE NOT EXISTS (
+            SELECT 1 FROM article_contents c
+            WHERE c.article_id = a.id
+              AND c.content_type = 'webpage'
+              AND c.extraction_status IN ('success', 'short_content')
+          )
+          ORDER BY a.discovered_at DESC
+          LIMIT ?
+        `;
+
+      const result = await env.DB.prepare(articlesQuery).bind(limit).all();
+      articlesResult = result.results || [];
+    }
+
+    const queue = Array.isArray(articlesResult)
+      ? articlesResult
+      : [articlesResult];
+
+    const report = [];
+    let completed = 0;
+    let failed = 0;
+    let pdfsSaved = 0;
+    let pdfErrors = 0;
+
+    for (const article of queue) {
+      try {
+        const result = await fetchAndStoreArticleContent(env, article);
+        report.push({ status: "ok", ...result });
+        completed++;
+        pdfsSaved += result.pdfs_saved;
+        pdfErrors += result.pdf_errors;
+      } catch (error) {
+        failed++;
+        report.push({
+          status: "error",
+          article_id: article.id,
+          title: article.title,
+          message: String(error.message || error).slice(0, 500)
+        });
+
+        await saveArticleContent(env, {
+          article_id: article.id,
+          content_type: "webpage",
+          title: article.title,
+          source_url: article.url,
+          content: "",
+          extraction_status: "error: " + String(error.message || error).slice(0, 300)
+        }).catch(() => {});
+      }
+    }
+
+    return Response.json({
+      status: failed === 0 ? "content_fetch_completed" : "content_fetch_completed_with_errors",
+      articles_requested: queue.length,
+      articles_completed: completed,
+      articles_failed: failed,
+      pdfs_saved: pdfsSaved,
+      pdf_errors: pdfErrors,
+      report
+    });
+  } catch (error) {
+    return Response.json({
+      status: "error",
+      message: error.message
+    }, { status: 500 });
+  }
+}
+
+// ==========================================
+// ODCZYT PEŁNYCH MATERIAŁÓW ARTYKUŁU
+// ==========================================
+
+if (url.pathname === "/api/article-contents") {
+  try {
+    const articleId = Number(url.searchParams.get("article_id"));
+
+    if (!Number.isInteger(articleId) || articleId <= 0) {
+      return Response.json({
+        status: "error",
+        message: "Podaj prawidłowy parametr article_id"
+      }, { status: 400 });
+    }
+
+    const article = await env.DB
+      .prepare("SELECT id, title, url, summary FROM articles WHERE id = ?")
+      .bind(articleId)
+      .first();
+
+    if (!article) {
+      return Response.json({
+        status: "error",
+        message: "Nie znaleziono artykułu"
+      }, { status: 404 });
+    }
+
+    const contents = await env.DB
+      .prepare(`
+              SELECT id, content_type, title, source_url,
+               content, extraction_status, extracted_at
+        FROM article_contents
+        WHERE article_id = ?
+        ORDER BY
+          CASE WHEN content_type = 'webpage' THEN 0 ELSE 1 END,
+          id ASC
+      `)
+      .bind(articleId)
+      .all();
+
+    return Response.json({
+      status: "ok",
+      article,
+      source_materials: contents.results,
+      materials_ready: contents.results.some(item =>
+        item.extraction_status === "success" && String(item.content || "").length >= 40
+      )
+    });
+  } catch (error) {
+    return Response.json({
+      status: "error",
+      message: error.message
+    }, { status: 500 });
+  }
+}
+
 // ==========================================
 // OPRACOWANIA REDAKCYJNE
 // ==========================================
@@ -836,6 +1495,7 @@ if (url.pathname === "/api/editorial-drafts" && request.method === "POST") {
     }, { status: 500 });
   }
 }
+
     // LISTA ARTYKUŁÓW
 
     if (url.pathname === "/api/articles") {
@@ -918,7 +1578,7 @@ if (url.pathname === "/api/editorial-drafts" && request.method === "POST") {
         const feeds = await Promise.all(
           result.results.map(async source => {
             try {
-           if (isMZSource(source)) {
+              if (isMZSource(source)) {
                 const articles = await fetchMZArticles(20);
 
                 return {
