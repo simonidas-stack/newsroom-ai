@@ -1,5 +1,5 @@
 function decodeEntities(value = "") {
-  return value
+  return String(value)
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
     .replace(/&amp;/g, "&")
     .replace(/&lt;/g, "<")
@@ -80,7 +80,7 @@ function parseItems(xml) {
   }).filter(item => item.title && item.url);
 }
 
-// Rozpoznawanie i pobieranie artykułów z Ministerstwa Zdrowia
+// Ministerstwo Zdrowia
 
 const MZ_URL = "https://www.gov.pl/web/zdrowie/wiadomosci";
 
@@ -102,7 +102,6 @@ function parseMZItems(html, limit = 20) {
   }
 
   const articles = [];
-
   const items = listMatch[1].matchAll(
     /<li\b[^>]*>([\s\S]*?)<\/li>/gi
   );
@@ -124,10 +123,7 @@ function parseMZItems(html, limit = 20) {
 
     if (!titleMatch) continue;
 
-    const articleUrl = new URL(
-      titleMatch[1],
-      "https://www.gov.pl"
-    );
+    const articleUrl = new URL(titleMatch[1], "https://www.gov.pl");
 
     if (
       articleUrl.hostname !== "www.gov.pl" ||
@@ -166,13 +162,178 @@ async function fetchMZArticles(limit = 20) {
   }
 
   const html = await response.text();
-
   return parseMZItems(html, limit);
 }
 
 function isMZSource(source) {
   return source.url.replace(/\/$/, "") === MZ_URL;
 }
+
+// ==========================================
+// SYSTEM PUNKTACJI ARTYKUŁÓW 0–100
+// ==========================================
+
+function includesAny(text, words) {
+  return words.some(word => text.includes(word));
+}
+
+function calculateScore(article) {
+  const title = (article.title || "").toLowerCase();
+  const summary = (article.summary || "").toLowerCase();
+  const category = (article.category || "").toLowerCase();
+  const source = (article.source_name || "").toLowerCase();
+
+  const text = `${title} ${summary}`;
+  const details = {
+    importance: 0,
+    usefulness: 0,
+    tiktok: 0,
+    freshness: 0,
+    credibility: 0
+  };
+
+  // 1. Znaczenie dla zwykłego człowieka: 0–30
+
+  details.importance = 5;
+
+  if (includesAny(text, [
+    "świadczenie", "zasiłek", "emerytur", "renta",
+    "dopłat", "dofinans", "refundac", "800+",
+    "500+", "300+", "becikowe", "dodatek"
+  ])) details.importance += 15;
+
+  if (includesAny(text, [
+    "nfz", "pacjent", "szpital", "lekarz",
+    "zdrowie", "leczenie", "badanie", "lek",
+    "profilaktyk", "rehabilitac"
+  ])) details.importance += 12;
+
+  if (includesAny(text, [
+    "prawo", "ustawa", "przepis", "obowiązek",
+    "uprawnienia", "podat", "pit", "zus"
+  ])) details.importance += 10;
+
+  if (includesAny(text, [
+    "ceny", "rachunki", "energia", "prąd",
+    "gaz", "mieszkanie", "wynagrodzenie",
+    "minimalna pensja", "inflacja"
+  ])) details.importance += 10;
+
+  if (includesAny(category, [
+    "zdrowie", "pacjent", "finans", "prawo",
+    "rodzina", "praca", "samorząd"
+  ])) details.importance += 5;
+
+  details.importance = Math.min(30, details.importance);
+
+  // 2. Praktyczna korzyść: 0–25
+
+  details.usefulness = 3;
+
+  if (includesAny(text, [
+    "można otrzymać", "można dostać", "przysługuje",
+    "jak uzyskać", "jak otrzymać", "wniosek",
+    "termin", "nabór", "do kiedy", "kto może"
+  ])) details.usefulness += 12;
+
+  if (includesAny(text, [
+    "kwota", "zł", "złot", "procent", "%",
+    "limit", "bezpłat", "za darmo"
+  ])) details.usefulness += 6;
+
+  if (includesAny(text, [
+    "zmiana", "nowe zasady", "od 1 stycznia",
+    "od 2027", "wchodzi w życie", "obowiązuje"
+  ])) details.usefulness += 5;
+
+  details.usefulness = Math.min(25, details.usefulness);
+
+  // 3. Potencjał TikTok: 0–20
+
+  details.tiktok = 4;
+
+  if (includesAny(text, [
+    "miliony", "tysiące", "wszyscy", "rodzice",
+    "seniorzy", "pracownicy", "pacjenci",
+    "kierowcy", "mieszkańcy"
+  ])) details.tiktok += 5;
+
+  if (includesAny(text, [
+    "dostaną", "stracą", "zyskają", "zapłacą",
+    "mogą zyskać", "mogą stracić", "nowe zasady"
+  ])) details.tiktok += 5;
+
+  if (includesAny(text, [
+    "zmiana", "ważne", "uwaga", "nowość",
+    "koniec", "od dziś", "od stycznia",
+    "podwyżka", "obniżka"
+  ])) details.tiktok += 4;
+
+  if (title.length >= 35 && title.length <= 130) {
+    details.tiktok += 2;
+  }
+
+  details.tiktok = Math.min(20, details.tiktok);
+
+  // 4. Aktualność: 0–15
+
+  const dateValue = article.published_at
+    ? new Date(article.published_at)
+    : null;
+
+  if (!dateValue || Number.isNaN(dateValue.getTime())) {
+    details.freshness = 3;
+  } else {
+    const ageDays = Math.max(
+      0,
+      (Date.now() - dateValue.getTime()) / 86400000
+    );
+
+    if (ageDays <= 1) details.freshness = 15;
+    else if (ageDays <= 3) details.freshness = 13;
+    else if (ageDays <= 7) details.freshness = 11;
+    else if (ageDays <= 14) details.freshness = 8;
+    else if (ageDays <= 30) details.freshness = 5;
+    else if (ageDays <= 90) details.freshness = 2;
+    else details.freshness = 0;
+  }
+
+  // 5. Wiarygodność źródła: 0–10
+
+  details.credibility = 4;
+
+  if (includesAny(source, [
+    "ministerstwo", "gov.pl", "zus", "gus",
+    "nfz", "uokik", "ure", "urząd",
+    "sejm", "senat", "rząd"
+  ])) details.credibility = 10;
+  else if (includesAny(source, [
+    "pap", "statystyczny", "samorząd"
+  ])) details.credibility = 9;
+
+  const total =
+    details.importance +
+    details.usefulness +
+    details.tiktok +
+    details.freshness +
+    details.credibility;
+
+  return {
+    score: Math.max(0, Math.min(100, total)),
+    breakdown: details
+  };
+}
+
+function getScoreLabel(score) {
+  if (score >= 80) return "Priorytet";
+  if (score >= 65) return "Warto rozważyć";
+  if (score >= 45) return "Obserwować";
+  return "Niski priorytet";
+}
+
+// ==========================================
+// WORKER
+// ==========================================
 
 export default {
   async fetch(request, env) {
@@ -194,11 +355,16 @@ export default {
           .prepare("SELECT COUNT(*) AS total FROM carousels")
           .first();
 
+        const scored = await env.DB
+          .prepare("SELECT COUNT(*) AS total FROM articles WHERE score IS NOT NULL")
+          .first();
+
         return Response.json({
           status: "ok",
           database: "connected",
           sources: sources.total,
           articles: articles.total,
+          scored_articles: scored.total,
           carousels: carousels.total
         });
       } catch (error) {
@@ -262,6 +428,81 @@ export default {
       }
     }
 
+    // PUNKTOWANIE ARTYKUŁÓW
+
+    if (url.pathname === "/api/score") {
+      try {
+        const force = url.searchParams.get("force") === "1";
+
+        const query = force
+          ? `
+            SELECT
+              articles.id,
+              articles.title,
+              articles.summary,
+              articles.category,
+              articles.published_at,
+              sources.name AS source_name
+            FROM articles
+            LEFT JOIN sources ON articles.source_id = sources.id
+            ORDER BY articles.id ASC
+          `
+          : `
+            SELECT
+              articles.id,
+              articles.title,
+              articles.summary,
+              articles.category,
+              articles.published_at,
+              sources.name AS source_name
+            FROM articles
+            LEFT JOIN sources ON articles.source_id = sources.id
+            WHERE articles.score IS NULL
+            ORDER BY articles.id ASC
+          `;
+
+        const result = await env.DB.prepare(query).all();
+        let updated = 0;
+
+        for (const article of result.results) {
+          const evaluation = calculateScore(article);
+
+          await env.DB
+            .prepare("UPDATE articles SET score = ? WHERE id = ?")
+            .bind(evaluation.score, article.id)
+            .run();
+
+          updated++;
+        }
+
+        const statistics = await env.DB
+          .prepare(`
+            SELECT
+              COUNT(*) AS total,
+              SUM(CASE WHEN score >= 80 THEN 1 ELSE 0 END) AS priority,
+              SUM(CASE WHEN score >= 65 AND score < 80 THEN 1 ELSE 0 END) AS worth_considering,
+              SUM(CASE WHEN score >= 45 AND score < 65 THEN 1 ELSE 0 END) AS observe,
+              SUM(CASE WHEN score < 45 THEN 1 ELSE 0 END) AS low_priority
+            FROM articles
+            WHERE score IS NOT NULL
+          `)
+          .first();
+
+        return Response.json({
+          status: "scoring_completed",
+          mode: force ? "all_articles" : "unscored_only",
+          articles_checked: result.results.length,
+          articles_updated: updated,
+          statistics
+        });
+      } catch (error) {
+        return Response.json({
+          status: "error",
+          message: error.message
+        }, { status: 500 });
+      }
+    }
+
     // LISTA ARTYKUŁÓW
 
     if (url.pathname === "/api/articles") {
@@ -284,6 +525,7 @@ export default {
             articles.published_at,
             articles.discovered_at,
             articles.status,
+            articles.score,
             sources.name AS source_name
           FROM articles
           LEFT JOIN sources ON articles.source_id = sources.id
