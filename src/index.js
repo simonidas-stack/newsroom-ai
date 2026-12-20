@@ -564,7 +564,7 @@ async function extractPdfText(bytes) {
     if (extracted.join("\n").length > CONTENT_MAX_TEXT_CHARS) break;
   }
 
-  return extracted.join("\\n\\n")
+  return extracted.join("\n\n")
     .slice(0, CONTENT_MAX_TEXT_CHARS)
     .trim();
 }
