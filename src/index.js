@@ -10,10 +10,14 @@ function decodeEntities(value = "") {
     .replace(/&ndash;/gi, "–")
     .replace(/&mdash;/gi, "—")
     .replace(/&hellip;/gi, "…")
-    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, n) =>
-      String.fromCodePoint(parseInt(n, 16))
-    );
+    .replace(/&#(\d+);/g, (_, n) => {
+      const code = Number(n);
+      return code <= 0x10ffff ? String.fromCodePoint(code) : "";
+    })
+    .replace(/&#x([0-9a-f]+);/gi, (_, n) => {
+      const code = parseInt(n, 16);
+      return code <= 0x10ffff ? String.fromCodePoint(code) : "";
+    });
 }
 
 function cleanText(value = "") {
@@ -80,7 +84,9 @@ function parseItems(xml) {
   }).filter(item => item.title && item.url);
 }
 
-// Ministerstwo Zdrowia
+// ==========================================
+// MINISTERSTWO ZDROWIA
+// ==========================================
 
 const MZ_URL = "https://www.gov.pl/web/zdrowie/wiadomosci";
 
@@ -173,17 +179,25 @@ function isMZSource(source) {
 // SYSTEM PUNKTACJI ARTYKUŁÓW 0–100
 // ==========================================
 
+function normalizeText(value = "") {
+  return String(value)
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+}
+
 function includesAny(text, words) {
-  return words.some(word => text.includes(word));
+  return words.some(word => text.includes(normalizeText(word)));
 }
 
 function calculateScore(article) {
-  const title = (article.title || "").toLowerCase();
-  const summary = (article.summary || "").toLowerCase();
-  const category = (article.category || "").toLowerCase();
-  const source = (article.source_name || "").toLowerCase();
+  const title = normalizeText(article.title || "");
+  const summary = normalizeText(article.summary || "");
+  const category = normalizeText(article.category || "");
+  const source = normalizeText(article.source_name || "");
 
   const text = `${title} ${summary}`;
+
   const details = {
     importance: 0,
     usefulness: 0,
@@ -192,90 +206,219 @@ function calculateScore(article) {
     credibility: 0
   };
 
-  // 1. Znaczenie dla zwykłego człowieka: 0–30
+  // ========================================
+  // 1. ZNACZENIE DLA ZWYKŁEGO CZŁOWIEKA: 0–30
+  // ========================================
 
-  details.importance = 5;
+  details.importance = 3;
 
-  if (includesAny(text, [
-    "świadczenie", "zasiłek", "emerytur", "renta",
-    "dopłat", "dofinans", "refundac", "800+",
-    "500+", "300+", "becikowe", "dodatek"
-  ])) details.importance += 15;
-
+  // Zdrowie, pacjenci i dostęp do leczenia
   if (includesAny(text, [
     "nfz", "pacjent", "szpital", "lekarz",
     "zdrowie", "leczenie", "badanie", "lek",
-    "profilaktyk", "rehabilitac"
-  ])) details.importance += 12;
+    "profilaktyka", "rehabilitacja",
+    "refundacja", "terapia", "przychodnia",
+    "kolejka do lekarza", "opieka zdrowotna"
+  ])) {
+    details.importance += 8;
+  }
 
+  // Pieniądze, świadczenia i korzyści
   if (includesAny(text, [
-    "prawo", "ustawa", "przepis", "obowiązek",
-    "uprawnienia", "podat", "pit", "zus"
-  ])) details.importance += 10;
+    "swiadczenie", "zasilek", "emerytura",
+    "renta", "doplat", "dofinans",
+    "refundac", "800+", "500+", "300+",
+    "becikowe", "dodatek", "zwrot pieniedzy",
+    "rekompensata", "odszkodowanie",
+    "oddaje pieniadze", "zwrot oplat"
+  ])) {
+    details.importance += 9;
+  }
 
+  // Konsumenci i nieuczciwe praktyki firm
   if (includesAny(text, [
-    "ceny", "rachunki", "energia", "prąd",
-    "gaz", "mieszkanie", "wynagrodzenie",
-    "minimalna pensja", "inflacja"
-  ])) details.importance += 10;
+    "konsument", "klient", "reklamacja",
+    "nieuczciw", "wprowadzanie w blad",
+    "oszustwo", "ukarana firma",
+    "kara dla", "kara finansowa",
+    "zwrot pieniedzy", "niezgodna z prawem",
+    "umowa", "abonament", "subskrypcja",
+    "promocja", "najnizsza cena",
+    "ukryte koszty", "dodatkowe oplaty",
+    "deweloper", "bank", "operator"
+  ])) {
+    details.importance += 9;
+  }
 
+  // Prawo, praca, podatki i koszty życia
+  if (includesAny(text, [
+    "prawo", "ustawa", "przepis",
+    "obowiazek", "uprawnienia", "podat",
+    "pit", "zus", "wynagrodzenie",
+    "minimalna pensja", "minimalne wynagrodzenie",
+    "pracownik", "pracodawca", "zwolnienie z pracy",
+    "energia", "prad", "gaz", "rachunki",
+    "mieszkanie", "czynsz", "inflacja",
+    "ceny zywnosci"
+  ])) {
+    details.importance += 6;
+  }
+
+  // Bezpieczeństwo, szczególnie dzieci i domu
+  if (includesAny(text, [
+    "bezpieczenstwo", "zagrozenie",
+    "niebezpieczny produkt", "wycofanie produktu",
+    "wycofano", "czad", "czujnik czadu",
+    "zabawki", "dzieci", "niemowle",
+    "wadliwe produkty", "nieprawidlowosci",
+    "kontrola produktow", "ostrzezenie"
+  ])) {
+    details.importance += 9;
+  }
+
+  // Znaczenie kategorii
   if (includesAny(category, [
-    "zdrowie", "pacjent", "finans", "prawo",
-    "rodzina", "praca", "samorząd"
-  ])) details.importance += 5;
+    "zdrowie", "pacjent", "finans",
+    "pieniadze", "konsument", "prawo",
+    "rodzina", "praca", "samorzad",
+    "bezpieczenstwo", "dom", "energia"
+  ])) {
+    details.importance += 4;
+  }
 
   details.importance = Math.min(30, details.importance);
 
-  // 2. Praktyczna korzyść: 0–25
+  // ========================================
+  // 2. PRAKTYCZNA KORZYŚĆ: 0–25
+  // ========================================
 
-  details.usefulness = 3;
+  details.usefulness = 2;
 
+  // Realna korzyść finansowa lub rekompensata
   if (includesAny(text, [
-    "można otrzymać", "można dostać", "przysługuje",
-    "jak uzyskać", "jak otrzymać", "wniosek",
-    "termin", "nabór", "do kiedy", "kto może"
-  ])) details.usefulness += 12;
+    "zwrot pieniedzy", "zwroci pieniadze",
+    "oddaje pieniadze", "rekompensata",
+    "odszkodowanie", "odzyskac pieniadze",
+    "kara dla firmy", "kara finansowa",
+    "nienaleznie pobrane oplaty",
+    "nizsza cena", "bez dodatkowych oplat",
+    "darmowe", "bezplatne"
+  ])) {
+    details.usefulness += 9;
+  }
 
+  // Konkretne działanie, które może podjąć odbiorca
   if (includesAny(text, [
-    "kwota", "zł", "złot", "procent", "%",
-    "limit", "bezpłat", "za darmo"
-  ])) details.usefulness += 6;
+    "jak uzyskac", "jak otrzymac",
+    "jak zlozyc", "jak sprawdzic",
+    "wniosek", "formularz",
+    "mozna otrzymac", "mozna dostac",
+    "przysluguje", "kto moze",
+    "gdzie zlozyc", "do kiedy",
+    "termin", "nabor", "rejestracja"
+  ])) {
+    details.usefulness += 7;
+  }
 
+  // Nowe usługi i rozwiązania publiczne
+  if (includesAny(text, [
+    "nowa usluga", "nowa funkcja",
+    "nowe funkcje", "aplikacja",
+    "mojeikp", "e-rejestracja",
+    "rejestracja online", "nowy system",
+    "mozna juz", "uruchomiono",
+    "przywrocono", "dostepne dla pacjentow",
+    "nowe badania", "nowe leczenie"
+  ])) {
+    details.usefulness += 7;
+  }
+
+  // Konkretne kwoty i warunki
+  if (includesAny(text, [
+    "kwota", "zł", "zlot", "procent", "%",
+    "limit", "bezplat", "za darmo",
+    "mln", "mld", "tysiecy", "tys."
+  ])) {
+    details.usefulness += 4;
+  }
+
+  // Zmiany w przepisach i zasadach
   if (includesAny(text, [
     "zmiana", "nowe zasady", "od 1 stycznia",
-    "od 2027", "wchodzi w życie", "obowiązuje"
-  ])) details.usefulness += 5;
+    "od 2027", "wchodzi w zycie",
+    "obowiazuje", "od dzis",
+    "nowe przepisy", "nowe regulacje"
+  ])) {
+    details.usefulness += 4;
+  }
 
   details.usefulness = Math.min(25, details.usefulness);
 
-  // 3. Potencjał TikTok: 0–20
+  // ========================================
+  // 3. POTENCJAŁ TIKTOK: 0–20
+  // ========================================
 
-  details.tiktok = 4;
+  details.tiktok = 3;
 
+  // Tematy budzące emocje i zainteresowanie
   if (includesAny(text, [
-    "miliony", "tysiące", "wszyscy", "rodzice",
-    "seniorzy", "pracownicy", "pacjenci",
-    "kierowcy", "mieszkańcy"
-  ])) details.tiktok += 5;
+    "kara", "ukarana", "zwrot pieniedzy",
+    "oszustwo", "nieuczciw", "uwaga",
+    "ostrzezenie", "niebezpieczny",
+    "wycofano", "zaskakujaca zmiana",
+    "koniec", "podwyzka", "obnizka",
+    "nowe zasady", "zmiana przepisow"
+  ])) {
+    details.tiktok += 5;
+  }
 
+  // Grupy odbiorców
   if (includesAny(text, [
-    "dostaną", "stracą", "zyskają", "zapłacą",
-    "mogą zyskać", "mogą stracić", "nowe zasady"
-  ])) details.tiktok += 5;
+    "rodzice", "seniorzy", "pracownicy",
+    "pacjenci", "kierowcy", "mieszkancy",
+    "konsumenci", "klienci", "dzieci",
+    "wszyscy", "gospodarstwa domowe",
+    "abonenci", "subskrybenci"
+  ])) {
+    details.tiktok += 4;
+  }
 
+  // Liczby i skala problemu
+  if (
+    /\d/.test(text) &&
+    includesAny(text, [
+      "mln", "mld", "tys", "zł",
+      "zlot", "%", "procent",
+      "osob", "modeli", "firm",
+      "mieszkancow", "pacjentow",
+      "milion", "tysiac"
+    ])
+  ) {
+    details.tiktok += 4;
+  }
+
+  // Rozpoznawalne firmy i instytucje
   if (includesAny(text, [
-    "zmiana", "ważne", "uwaga", "nowość",
-    "koniec", "od dziś", "od stycznia",
-    "podwyżka", "obniżka"
-  ])) details.tiktok += 4;
+    "biedronka", "zabka", "dino",
+    "google", "youtube", "netia",
+    "play", "orange", "plus",
+    "allegro", "inpost", "dpd",
+    "dhl", "zus", "nfz", "uokik",
+    "ministerstwo zdrowia"
+  ])) {
+    details.tiktok += 2;
+  }
 
+  // Tytuł odpowiedniej długości
   if (title.length >= 35 && title.length <= 130) {
     details.tiktok += 2;
   }
 
   details.tiktok = Math.min(20, details.tiktok);
 
-  // 4. Aktualność: 0–15
+  // ========================================
+  // 4. AKTUALNOŚĆ: 0–15
+  // ========================================
 
   const dateValue = article.published_at
     ? new Date(article.published_at)
@@ -298,18 +441,23 @@ function calculateScore(article) {
     else details.freshness = 0;
   }
 
-  // 5. Wiarygodność źródła: 0–10
+  // ========================================
+  // 5. WIARYGODNOŚĆ ŹRÓDŁA: 0–10
+  // ========================================
 
   details.credibility = 4;
 
   if (includesAny(source, [
     "ministerstwo", "gov.pl", "zus", "gus",
-    "nfz", "uokik", "ure", "urząd",
-    "sejm", "senat", "rząd"
-  ])) details.credibility = 10;
-  else if (includesAny(source, [
-    "pap", "statystyczny", "samorząd"
-  ])) details.credibility = 9;
+    "nfz", "uokik", "ure", "urzad",
+    "sejm", "senat", "rzad"
+  ])) {
+    details.credibility = 10;
+  } else if (includesAny(source, [
+    "pap", "statystyczny", "samorzad"
+  ])) {
+    details.credibility = 9;
+  }
 
   const total =
     details.importance +
