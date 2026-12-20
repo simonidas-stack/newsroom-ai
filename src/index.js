@@ -912,6 +912,8 @@ if (url.pathname === "/api/test-nfz-parse") {
 
             if (isMZSource(source)) {
               items = await fetchMZArticles(20);
+            } else if (isNFZSource(source)) {
+              items = await fetchNFZArticles(20);
             } else {
               const response = await fetch(source.url, {
                 headers: {
