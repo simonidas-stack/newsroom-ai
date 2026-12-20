@@ -174,7 +174,87 @@ async function fetchMZArticles(limit = 20) {
 function isMZSource(source) {
   return source.url.replace(/\/$/, "") === MZ_URL;
 }
+const NFZ_URL = "https://www.nfz.gov.pl/aktualnosci/aktualnosci-centrali/";
 
+function parseNFZDate(value) {
+  const match = value.match(/^(\d{2})\.(\d{2})\.(\d{4})$/);
+
+  if (!match) return null;
+
+  return `${match[3]}-${match[2]}-${match[1]}T00:00:00.000Z`;
+}
+
+function parseNFZItems(html, limit = 20) {
+  const articles = [];
+
+  const blocks = html.matchAll(
+    /<div class="news row collapse[^"]*"[^>]*>([\s\S]*?)(?=<div class="news row collapse|<div class="pager|$)/gi
+  );
+
+  for (const block of blocks) {
+    const content = block[1];
+
+    const titleMatch = content.match(
+      /<h3 class="title"[^>]*>[\s\S]*?<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i
+    );
+
+    const dateMatch = content.match(
+      /<div class="date"[^>]*>([\s\S]*?)<\/div>/i
+    );
+
+    const descMatch = content.match(
+      /<div class="desc"[^>]*>([\s\S]*?)<\/div>/i
+    );
+
+    if (!titleMatch) continue;
+
+    const articleUrl = new URL(titleMatch[1], NFZ_URL);
+
+    if (
+      articleUrl.hostname !== "www.nfz.gov.pl" ||
+      !articleUrl.pathname.startsWith("/aktualnosci/")
+    ) {
+      continue;
+    }
+
+    articles.push({
+      title: cleanText(titleMatch[2]),
+      url: articleUrl.href,
+      published_at: dateMatch
+        ? parseNFZDate(cleanText(dateMatch[1]))
+        : null,
+      summary: descMatch
+        ? cleanText(descMatch[1])
+        : ""
+    });
+
+    if (articles.length >= limit) break;
+  }
+
+  return articles;
+}
+
+async function fetchNFZArticles(limit = 20) {
+  const response = await fetch(NFZ_URL, {
+    headers: {
+      "User-Agent": "NEWSROOM-AI/1.0",
+      "Accept": "text/html"
+    }
+  });
+
+  if (!response.ok) {
+    throw new Error(`NFZ HTTP ${response.status}`);
+  }
+
+  const html = await response.text();
+
+  return parseNFZItems(html, limit);
+}
+
+function isNFZSource(source) {
+  return source.url.replace(/\/$/, "") ===
+    NFZ_URL.replace(/\/$/, "");
+}
 // ==========================================
 // SYSTEM PUNKTACJI ARTYKUŁÓW 0–100
 // ==========================================
