@@ -752,7 +752,90 @@ if (url.pathname === "/api/test-nfz-parse") {
         }, { status: 500 });
       }
     }
+// ==========================================
+// OPRACOWANIA REDAKCYJNE
+// ==========================================
 
+if (url.pathname === "/api/editorial-drafts" && request.method === "POST") {
+  try {
+    const body = await request.json();
+
+    const articleId = Number(body.article_id);
+    const title = String(body.title || "").trim();
+    const lead = String(body.lead || "").trim();
+    const draftContent = String(body.draft_content || "").trim();
+
+    if (!Number.isInteger(articleId) || articleId <= 0) {
+      return Response.json({
+        status: "error",
+        message: "Nieprawidłowy identyfikator artykułu"
+      }, { status: 400 });
+    }
+
+    if (!title || !draftContent) {
+      return Response.json({
+        status: "error",
+        message: "Tytuł i treść opracowania są wymagane"
+      }, { status: 400 });
+    }
+
+    const article = await env.DB
+      .prepare("SELECT id FROM articles WHERE id = ?")
+      .bind(articleId)
+      .first();
+
+    if (!article) {
+      return Response.json({
+        status: "error",
+        message: "Nie znaleziono artykułu źródłowego"
+      }, { status: 404 });
+    }
+
+    const versionResult = await env.DB
+      .prepare(`
+        SELECT COALESCE(MAX(version), 0) + 1 AS next_version
+        FROM editorial_drafts
+        WHERE article_id = ?
+      `)
+      .bind(articleId)
+      .first();
+
+    const version = versionResult.next_version;
+
+    const keyPoints = Array.isArray(body.key_points)
+      ? JSON.stringify(body.key_points)
+      : null;
+
+    const result = await env.DB
+      .prepare(`
+        INSERT INTO editorial_drafts
+        (article_id, version, title, lead, draft_content, key_points)
+        VALUES (?, ?, ?, ?, ?, ?)
+      `)
+      .bind(
+        articleId,
+        version,
+        title,
+        lead || null,
+        draftContent,
+        keyPoints
+      )
+      .run();
+
+    return Response.json({
+      status: "saved",
+      draft_id: result.meta?.last_row_id,
+      article_id: articleId,
+      version
+    });
+
+  } catch (error) {
+    return Response.json({
+      status: "error",
+      message: error.message
+    }, { status: 500 });
+  }
+}
     // LISTA ARTYKUŁÓW
 
     if (url.pathname === "/api/articles") {
