@@ -835,8 +835,20 @@ if (url.pathname === "/api/test-nfz-parse") {
         const feeds = await Promise.all(
           result.results.map(async source => {
             try {
-              if (isMZSource(source)) {
+           if (isMZSource(source)) {
                 const articles = await fetchMZArticles(20);
+
+                return {
+                  name: source.name,
+                  http_status: 200,
+                  is_feed: false,
+                  is_html: true,
+                  articles_available: articles.length
+                };
+              }
+
+              if (isNFZSource(source)) {
+                const articles = await fetchNFZArticles(20);
 
                 return {
                   name: source.name,
