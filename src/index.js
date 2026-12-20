@@ -103,7 +103,39 @@ export default {
         }, { status: 500 });
       }
     }
+if (url.pathname === "/api/test-mz") {
+  try {
+    const response = await fetch(
+      "https://www.gov.pl/web/zdrowie/wiadomosci",
+      {
+        headers: {
+          "User-Agent": "NEWSROOM-AI/1.0",
+          "Accept": "text/html"
+        }
+      }
+    );
 
+    const html = await response.text();
+    const marker = "Narodowy Program Zdrowia";
+    const position = html.indexOf(marker);
+
+    return Response.json({
+      status: "test_completed",
+      http_status: response.status,
+      content_type: response.headers.get("content-type"),
+      html_length: html.length,
+      marker_found: position !== -1,
+      html_sample: position !== -1
+        ? html.slice(Math.max(0, position - 1500), position + 2500)
+        : html.slice(0, 4000)
+    });
+  } catch (error) {
+    return Response.json({
+      status: "error",
+      message: error.message
+    }, { status: 500 });
+  }
+}
     if (url.pathname === "/api/articles") {
       try {
         const requestedLimit = Number(url.searchParams.get("limit")) || 100;
