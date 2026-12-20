@@ -197,6 +197,7 @@ function calculateScore(article) {
   const source = normalizeText(article.source_name || "");
 
   const text = `${title} ${summary}`;
+  const hasSummary = summary.trim().length >= 40;
 
   const details = {
     importance: 0,
@@ -212,79 +213,80 @@ function calculateScore(article) {
 
   details.importance = 3;
 
-  // Zdrowie, pacjenci i dostęp do leczenia
+  // Zdrowie i dostęp do leczenia
   if (includesAny(text, [
     "nfz", "pacjent", "szpital", "lekarz",
     "zdrowie", "leczenie", "badanie", "lek",
     "profilaktyka", "rehabilitacja",
     "refundacja", "terapia", "przychodnia",
-    "kolejka do lekarza", "opieka zdrowotna"
-  ])) {
-    details.importance += 8;
-  }
+    "kolejka do lekarza", "opieka zdrowotna",
+    "szczepienie", "szczepionka"
+  ])) details.importance += 8;
 
-  // Pieniądze, świadczenia i korzyści
+  // Świadczenia i emerytury
   if (includesAny(text, [
     "swiadczenie", "zasilek", "emerytura",
-    "renta", "doplat", "dofinans",
-    "refundac", "800+", "500+", "300+",
-    "becikowe", "dodatek", "zwrot pieniedzy",
-    "rekompensata", "odszkodowanie",
-    "oddaje pieniadze", "zwrot oplat"
-  ])) {
-    details.importance += 9;
-  }
+    "renta", "renta wdowia", "doplat",
+    "dofinans", "800+", "500+", "300+",
+    "becikowe", "dodatek", "wakacje skladkowe",
+    "skladki zus", "zwolnienie ze skladek",
+    "odszkodowanie", "rekompensata"
+  ])) details.importance += 10;
 
-  // Konsumenci i nieuczciwe praktyki firm
+  // Pieniądze i prawa konsumenta
   if (includesAny(text, [
     "konsument", "klient", "reklamacja",
     "nieuczciw", "wprowadzanie w blad",
-    "oszustwo", "ukarana firma",
-    "kara dla", "kara finansowa",
-    "zwrot pieniedzy", "niezgodna z prawem",
-    "umowa", "abonament", "subskrypcja",
+    "oszustwo", "ukarana firma", "kara dla",
+    "kara finansowa", "zwrot pieniedzy",
+    "oddaje pieniadze", "zwróci pieniadze",
+    "abonament", "subskrypcja",
     "promocja", "najnizsza cena",
     "ukryte koszty", "dodatkowe oplaty",
-    "deweloper", "bank", "operator"
-  ])) {
-    details.importance += 9;
-  }
+    "deweloper", "bank", "operator",
+    "niezgodne z prawem", "przewaga kontraktowa"
+  ])) details.importance += 9;
 
-  // Prawo, praca, podatki i koszty życia
+  // Prawo, praca i podatki
   if (includesAny(text, [
     "prawo", "ustawa", "przepis",
     "obowiazek", "uprawnienia", "podat",
     "pit", "zus", "wynagrodzenie",
     "minimalna pensja", "minimalne wynagrodzenie",
-    "pracownik", "pracodawca", "zwolnienie z pracy",
-    "energia", "prad", "gaz", "rachunki",
-    "mieszkanie", "czynsz", "inflacja",
-    "ceny zywnosci"
-  ])) {
-    details.importance += 6;
-  }
+    "pracownik", "pracodawca",
+    "zwolnienie z pracy", "urlop",
+    "zasilek", "umowa o prace"
+  ])) details.importance += 7;
 
-  // Bezpieczeństwo, szczególnie dzieci i domu
+  // Koszty życia i energia
+  if (includesAny(text, [
+    "energia", "prad", "elektrycz",
+    "gaz", "taryf", "rachunki",
+    "ceny energii", "ceny gazu",
+    "cena pradu", "ogrzewanie",
+    "czynsz", "mieszkanie", "inflacja",
+    "ceny zywnosci", "oplaty"
+  ])) details.importance += 10;
+
+  // Bezpieczeństwo
   if (includesAny(text, [
     "bezpieczenstwo", "zagrozenie",
     "niebezpieczny produkt", "wycofanie produktu",
-    "wycofano", "czad", "czujnik czadu",
-    "zabawki", "dzieci", "niemowle",
-    "wadliwe produkty", "nieprawidlowosci",
-    "kontrola produktow", "ostrzezenie"
-  ])) {
-    details.importance += 9;
-  }
+    "wycofano", "czad", "tlenek wegla",
+    "czujnik czadu", "zabawki", "dzieci",
+    "niemowle", "wadliwe produkty",
+    "nieprawidlowosci", "kontrola produktow",
+    "ostrzezenie", "zatrucie", "wypadek"
+  ])) details.importance += 10;
 
   // Znaczenie kategorii
   if (includesAny(category, [
     "zdrowie", "pacjent", "finans",
-    "pieniadze", "konsument", "prawo",
-    "rodzina", "praca", "samorzad",
-    "bezpieczenstwo", "dom", "energia"
-  ])) {
-    details.importance += 4;
-  }
+    "pieniadze", "swiadczenia", "konsument",
+    "prawo", "rodzina", "praca",
+    "samorzad", "bezpieczenstwo",
+    "dom", "energia"
+  ])) details.importance += 4;
 
   details.importance = Math.min(30, details.importance);
 
@@ -294,7 +296,7 @@ function calculateScore(article) {
 
   details.usefulness = 2;
 
-  // Realna korzyść finansowa lub rekompensata
+  // Bezpośrednie korzyści finansowe
   if (includesAny(text, [
     "zwrot pieniedzy", "zwroci pieniadze",
     "oddaje pieniadze", "rekompensata",
@@ -302,25 +304,30 @@ function calculateScore(article) {
     "kara dla firmy", "kara finansowa",
     "nienaleznie pobrane oplaty",
     "nizsza cena", "bez dodatkowych oplat",
-    "darmowe", "bezplatne"
-  ])) {
-    details.usefulness += 9;
-  }
+    "darmowe", "bezplatne",
+    "33 milion", "milionow zl"
+  ])) details.usefulness += 9;
 
-  // Konkretne działanie, które może podjąć odbiorca
+  // Świadczenia i konkretne uprawnienia
+  if (includesAny(text, [
+    "renta wdowia", "wakacje skladkowe",
+    "przeliczy rente", "nie trzeba skladac wniosku",
+    "przysluguje", "prawo do", "mozna otrzymac",
+    "mozna dostac", "uprawniony",
+    "komu przysluguje", "kto moze"
+  ])) details.usefulness += 9;
+
+  // Konkretne działanie odbiorcy
   if (includesAny(text, [
     "jak uzyskac", "jak otrzymac",
     "jak zlozyc", "jak sprawdzic",
     "wniosek", "formularz",
-    "mozna otrzymac", "mozna dostac",
-    "przysluguje", "kto moze",
     "gdzie zlozyc", "do kiedy",
-    "termin", "nabor", "rejestracja"
-  ])) {
-    details.usefulness += 7;
-  }
+    "termin", "nabor", "rejestracja",
+    "sprawdz", "zglos", "skorzystaj"
+  ])) details.usefulness += 7;
 
-  // Nowe usługi i rozwiązania publiczne
+  // Nowe usługi i rozwiązania
   if (includesAny(text, [
     "nowa usluga", "nowa funkcja",
     "nowe funkcje", "aplikacja",
@@ -329,28 +336,36 @@ function calculateScore(article) {
     "mozna juz", "uruchomiono",
     "przywrocono", "dostepne dla pacjentow",
     "nowe badania", "nowe leczenie"
-  ])) {
-    details.usefulness += 7;
-  }
+  ])) details.usefulness += 7;
 
-  // Konkretne kwoty i warunki
+  // Ceny, taryfy i konkretne warunki
   if (includesAny(text, [
-    "kwota", "zł", "zlot", "procent", "%",
+    "taryfy", "ceny pradu", "ceny gazu",
+    "stawki", "oplaty", "rachunki",
+    "kwota", "zl", "zlot", "procent",
     "limit", "bezplat", "za darmo",
     "mln", "mld", "tysiecy", "tys."
-  ])) {
-    details.usefulness += 4;
-  }
+  ])) details.usefulness += 6;
 
-  // Zmiany w przepisach i zasadach
+  // Zmiany w przepisach
   if (includesAny(text, [
     "zmiana", "nowe zasady", "od 1 stycznia",
     "od 2027", "wchodzi w zycie",
     "obowiazuje", "od dzis",
-    "nowe przepisy", "nowe regulacje"
-  ])) {
-    details.usefulness += 4;
-  }
+    "nowe przepisy", "nowe regulacje",
+    "zatwierdzila taryfy", "nowa lista"
+  ])) details.usefulness += 5;
+
+  // Ostrzeżenia przydatne w codziennym życiu
+  if (includesAny(text, [
+    "czujniki czadu", "tlenek wegla",
+    "wadliwe produkty", "zabawki",
+    "wycofano", "ostrzezenie",
+    "niebezpieczny produkt", "kontrola"
+  ])) details.usefulness += 7;
+
+  // Brak streszczenia oznacza niepewność, nie brak wartości.
+  if (!hasSummary) details.usefulness = Math.max(2, details.usefulness - 1);
 
   details.usefulness = Math.min(25, details.usefulness);
 
@@ -360,56 +375,46 @@ function calculateScore(article) {
 
   details.tiktok = 3;
 
-  // Tematy budzące emocje i zainteresowanie
   if (includesAny(text, [
     "kara", "ukarana", "zwrot pieniedzy",
-    "oszustwo", "nieuczciw", "uwaga",
-    "ostrzezenie", "niebezpieczny",
-    "wycofano", "zaskakujaca zmiana",
-    "koniec", "podwyzka", "obnizka",
-    "nowe zasady", "zmiana przepisow"
-  ])) {
-    details.tiktok += 5;
-  }
+    "oddaje", "oszustwo", "nieuczciw",
+    "uwaga", "ostrzezenie", "niebezpieczny",
+    "wycofano", "podwyzka", "obnizka",
+    "nowe zasady", "zmiana przepisow",
+    "czad", "zabawki", "renta wdowia",
+    "wakacje skladkowe", "taryfy",
+    "nowe ceny", "koniec"
+  ])) details.tiktok += 6;
 
-  // Grupy odbiorców
   if (includesAny(text, [
     "rodzice", "seniorzy", "pracownicy",
     "pacjenci", "kierowcy", "mieszkancy",
     "konsumenci", "klienci", "dzieci",
     "wszyscy", "gospodarstwa domowe",
-    "abonenci", "subskrybenci"
-  ])) {
-    details.tiktok += 4;
-  }
+    "abonenci", "subskrybenci",
+    "emeryci", "przedsiebiorcy"
+  ])) details.tiktok += 4;
 
-  // Liczby i skala problemu
   if (
     /\d/.test(text) &&
     includesAny(text, [
-      "mln", "mld", "tys", "zł",
-      "zlot", "%", "procent",
-      "osob", "modeli", "firm",
-      "mieszkancow", "pacjentow",
-      "milion", "tysiac"
+      "mln", "mld", "tys", "zl",
+      "zlot", "%", "procent", "osob",
+      "modeli", "firm", "mieszkancow",
+      "pacjentow", "milion", "tysiac",
+      "stycznia", "2027"
     ])
-  ) {
-    details.tiktok += 4;
-  }
+  ) details.tiktok += 4;
 
-  // Rozpoznawalne firmy i instytucje
   if (includesAny(text, [
     "biedronka", "zabka", "dino",
     "google", "youtube", "netia",
     "play", "orange", "plus",
     "allegro", "inpost", "dpd",
     "dhl", "zus", "nfz", "uokik",
-    "ministerstwo zdrowia"
-  ])) {
-    details.tiktok += 2;
-  }
+    "ministerstwo zdrowia", "ure"
+  ])) details.tiktok += 2;
 
-  // Tytuł odpowiedniej długości
   if (title.length >= 35 && title.length <= 130) {
     details.tiktok += 2;
   }
