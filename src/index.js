@@ -660,7 +660,24 @@ export default {
         }, { status: 500 });
       }
     }
+if (url.pathname === "/api/test-nfz-parse") {
+  try {
+    const articles = await fetchNFZArticles(20);
 
+    return Response.json({
+      status: "test_completed",
+      source: "NFZ",
+      articles_found: articles.length,
+      articles
+    });
+  } catch (error) {
+    return Response.json({
+      status: "error",
+      source: "NFZ",
+      message: error.message
+    }, { status: 500 });
+  }
+}
     // PUNKTOWANIE ARTYKUŁÓW
 
     if (url.pathname === "/api/score") {
