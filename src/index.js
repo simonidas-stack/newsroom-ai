@@ -6,6 +6,10 @@ function decodeEntities(value = "") {
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
     .replace(/&apos;/g, "'")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&ndash;/gi, "–")
+    .replace(/&mdash;/gi, "—")
+    .replace(/&hellip;/gi, "…")
     .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
     .replace(/&#x([0-9a-f]+);/gi, (_, n) =>
       String.fromCodePoint(parseInt(n, 16))
@@ -22,10 +26,12 @@ function cleanText(value = "") {
 
 function getTag(xml, tag) {
   const escaped = tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
   const regex = new RegExp(
     `<(?:[\\w.-]+:)?${escaped}\\b[^>]*>([\\s\\S]*?)<\\/(?:[\\w.-]+:)?${escaped}\\s*>`,
     "i"
   );
+
   return xml.match(regex)?.[1] || "";
 }
 
@@ -36,6 +42,7 @@ function parseItems(xml) {
 
   return matches.slice(0, 20).map(item => {
     const title = cleanText(getTag(item, "title"));
+
     const description =
       getTag(item, "description") ||
       getTag(item, "summary") ||
@@ -55,8 +62,10 @@ function parseItems(xml) {
       cleanText(getTag(item, "updated"));
 
     let publishedAt = null;
+
     if (published) {
       const parsedDate = new Date(published);
+
       if (!Number.isNaN(parsedDate.getTime())) {
         publishedAt = parsedDate.toISOString();
       }
@@ -71,9 +80,105 @@ function parseItems(xml) {
   }).filter(item => item.title && item.url);
 }
 
+// Rozpoznawanie i pobieranie artykułów z Ministerstwa Zdrowia
+
+const MZ_URL = "https://www.gov.pl/web/zdrowie/wiadomosci";
+
+function parseMZDate(value) {
+  const match = value.match(/^(\d{2})\.(\d{2})\.(\d{4})$/);
+
+  if (!match) return null;
+
+  return `${match[3]}-${match[2]}-${match[1]}T00:00:00.000Z`;
+}
+
+function parseMZItems(html, limit = 20) {
+  const listMatch = html.match(
+    /<div class="art-prev[^"]*"[^>]*>[\s\S]*?<ul[^>]*>([\s\S]*?)<\/ul>/i
+  );
+
+  if (!listMatch) {
+    throw new Error("Nie znaleziono listy artykułów MZ");
+  }
+
+  const articles = [];
+
+  const items = listMatch[1].matchAll(
+    /<li\b[^>]*>([\s\S]*?)<\/li>/gi
+  );
+
+  for (const item of items) {
+    const content = item[1];
+
+    const titleMatch = content.match(
+      /<div class="title"[^>]*>\s*<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i
+    );
+
+    const dateMatch = content.match(
+      /<span class="date"[^>]*>([\s\S]*?)<\/span>/i
+    );
+
+    const introMatch = content.match(
+      /<div class="intro"[^>]*>([\s\S]*?)<\/div>/i
+    );
+
+    if (!titleMatch) continue;
+
+    const articleUrl = new URL(
+      titleMatch[1],
+      "https://www.gov.pl"
+    );
+
+    if (
+      articleUrl.hostname !== "www.gov.pl" ||
+      !articleUrl.pathname.startsWith("/web/zdrowie/")
+    ) {
+      continue;
+    }
+
+    const dateText = dateMatch
+      ? cleanText(dateMatch[1])
+      : "";
+
+    articles.push({
+      title: cleanText(titleMatch[2]),
+      url: articleUrl.href,
+      published_at: parseMZDate(dateText),
+      summary: introMatch ? cleanText(introMatch[1]) : ""
+    });
+
+    if (articles.length >= limit) break;
+  }
+
+  return articles;
+}
+
+async function fetchMZArticles(limit = 20) {
+  const response = await fetch(MZ_URL, {
+    headers: {
+      "User-Agent": "NEWSROOM-AI/1.0",
+      "Accept": "text/html"
+    }
+  });
+
+  if (!response.ok) {
+    throw new Error(`Ministerstwo Zdrowia HTTP ${response.status}`);
+  }
+
+  const html = await response.text();
+
+  return parseMZItems(html, limit);
+}
+
+function isMZSource(source) {
+  return source.url.replace(/\/$/, "") === MZ_URL;
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+
+    // STATUS SYSTEMU
 
     if (url.pathname === "/api/status") {
       try {
@@ -103,147 +208,67 @@ export default {
         }, { status: 500 });
       }
     }
-if (url.pathname === "/api/test-mz-parse") {
-  try {
-    const response = await fetch(
-      "https://www.gov.pl/web/zdrowie/wiadomosci",
-      {
-        headers: {
-          "User-Agent": "NEWSROOM-AI/1.0",
-          "Accept": "text/html"
-        }
-      }
-    );
 
-    if (!response.ok) {
-      return Response.json({
-        status: "error",
-        http_status: response.status
-      });
-    }
+    // TEST POBIERANIA STRONY MZ
 
-    const html = await response.text();
-
-    const listMatch = html.match(
-      /<div class="art-prev[^"]*"[^>]*>[\s\S]*?<ul[^>]*>([\s\S]*?)<\/ul>/i
-    );
-
-    if (!listMatch) {
-      return Response.json({
-        status: "error",
-        message: "Nie znaleziono listy artykułów"
-      });
-    }
-
-    function clean(value) {
-      return value
-        .replace(/<[^>]*>/g, " ")
-        .replace(/&nbsp;/gi, " ")
-        .replace(/&amp;/gi, "&")
-        .replace(/&quot;/gi, '"')
-        .replace(/&#39;|&apos;/gi, "'")
-        .replace(/&ndash;/gi, "–")
-        .replace(/&mdash;/gi, "—")
-        .replace(/&hellip;/gi, "…")
-        .replace(/\s+/g, " ")
-        .trim();
-    }
-
-    const articles = [];
-
-    const items = listMatch[1].matchAll(
-      /<li\b[^>]*>([\s\S]*?)<\/li>/gi
-    );
-
-    for (const item of items) {
-      const content = item[1];
-
-      const titleMatch = content.match(
-        /<div class="title"[^>]*>\s*<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i
-      );
-
-      const dateMatch = content.match(
-        /<span class="date"[^>]*>([\s\S]*?)<\/span>/i
-      );
-
-      const introMatch = content.match(
-        /<div class="intro"[^>]*>([\s\S]*?)<\/div>/i
-      );
-
-      if (!titleMatch) continue;
-
-      const articleUrl = new URL(
-        titleMatch[1],
-        "https://www.gov.pl"
-      );
-
-      if (
-        articleUrl.hostname !== "www.gov.pl" ||
-        !articleUrl.pathname.startsWith("/web/zdrowie/")
-      ) {
-        continue;
-      }
-
-      articles.push({
-        title: clean(titleMatch[2]),
-        url: articleUrl.href,
-        published_at: dateMatch ? clean(dateMatch[1]) : null,
-        summary: introMatch ? clean(introMatch[1]) : ""
-      });
-
-      if (articles.length >= 10) break;
-    }
-
-    return Response.json({
-      status: "test_completed",
-      source: "Ministerstwo Zdrowia",
-      articles_found: articles.length,
-      articles
-    });
-
-  } catch (error) {
-    return Response.json({
-      status: "error",
-      message: error.message
-    }, { status: 500 });
-  }
-}
     if (url.pathname === "/api/test-mz") {
-  try {
-    const response = await fetch(
-      "https://www.gov.pl/web/zdrowie/wiadomosci",
-      {
-        headers: {
-          "User-Agent": "NEWSROOM-AI/1.0",
-          "Accept": "text/html"
-        }
+      try {
+        const response = await fetch(MZ_URL, {
+          headers: {
+            "User-Agent": "NEWSROOM-AI/1.0",
+            "Accept": "text/html"
+          }
+        });
+
+        const html = await response.text();
+        const marker = "Narodowy Program Zdrowia";
+        const position = html.indexOf(marker);
+
+        return Response.json({
+          status: "test_completed",
+          http_status: response.status,
+          content_type: response.headers.get("content-type"),
+          html_length: html.length,
+          marker_found: position !== -1,
+          html_sample: position !== -1
+            ? html.slice(Math.max(0, position - 1500), position + 2500)
+            : html.slice(0, 4000)
+        });
+      } catch (error) {
+        return Response.json({
+          status: "error",
+          message: error.message
+        }, { status: 500 });
       }
-    );
+    }
 
-    const html = await response.text();
-    const marker = "Narodowy Program Zdrowia";
-    const position = html.indexOf(marker);
+    // TEST PARSOWANIA ARTYKUŁÓW MZ
 
-    return Response.json({
-      status: "test_completed",
-      http_status: response.status,
-      content_type: response.headers.get("content-type"),
-      html_length: html.length,
-      marker_found: position !== -1,
-      html_sample: position !== -1
-        ? html.slice(Math.max(0, position - 1500), position + 2500)
-        : html.slice(0, 4000)
-    });
-  } catch (error) {
-    return Response.json({
-      status: "error",
-      message: error.message
-    }, { status: 500 });
-  }
-}
+    if (url.pathname === "/api/test-mz-parse") {
+      try {
+        const articles = await fetchMZArticles(10);
+
+        return Response.json({
+          status: "test_completed",
+          source: "Ministerstwo Zdrowia",
+          articles_found: articles.length,
+          articles
+        });
+      } catch (error) {
+        return Response.json({
+          status: "error",
+          message: error.message
+        }, { status: 500 });
+      }
+    }
+
+    // LISTA ARTYKUŁÓW
+
     if (url.pathname === "/api/articles") {
       try {
-        const requestedLimit = Number(url.searchParams.get("limit")) || 100;
+        const requestedLimit =
+          Number(url.searchParams.get("limit")) || 100;
+
         const limit = Math.min(Math.max(requestedLimit, 1), 200);
 
         const status = url.searchParams.get("status");
@@ -307,6 +332,8 @@ if (url.pathname === "/api/test-mz-parse") {
       }
     }
 
+    // TEST WSZYSTKICH ŹRÓDEŁ
+
     if (url.pathname === "/api/test-feeds") {
       try {
         const result = await env.DB
@@ -316,6 +343,18 @@ if (url.pathname === "/api/test-mz-parse") {
         const feeds = await Promise.all(
           result.results.map(async source => {
             try {
+              if (isMZSource(source)) {
+                const articles = await fetchMZArticles(20);
+
+                return {
+                  name: source.name,
+                  http_status: 200,
+                  is_feed: false,
+                  is_html: true,
+                  articles_available: articles.length
+                };
+              }
+
               const response = await fetch(source.url, {
                 headers: {
                   "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml"
@@ -329,6 +368,7 @@ if (url.pathname === "/api/test-mz-parse") {
                 name: source.name,
                 http_status: response.status,
                 is_feed: /<rss\b|<feed\b|<rdf:RDF\b/i.test(xml),
+                is_html: false,
                 articles_available: count
               };
             } catch (error) {
@@ -352,6 +392,8 @@ if (url.pathname === "/api/test-mz-parse") {
       }
     }
 
+    // GŁÓWNE SKANOWANIE RSS I HTML
+
     if (url.pathname === "/api/scan") {
       try {
         const result = await env.DB
@@ -362,23 +404,30 @@ if (url.pathname === "/api/test-mz-parse") {
 
         for (const source of result.results) {
           try {
-            const response = await fetch(source.url, {
-              headers: {
-                "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml"
+            let items = [];
+
+            if (isMZSource(source)) {
+              items = await fetchMZArticles(20);
+            } else {
+              const response = await fetch(source.url, {
+                headers: {
+                  "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml"
+                }
+              });
+
+              if (!response.ok) {
+                throw new Error(`HTTP ${response.status}`);
               }
-            });
 
-            if (!response.ok) {
-              throw new Error(`HTTP ${response.status}`);
+              const xml = await response.text();
+
+              if (!/<rss\b|<feed\b|<rdf:RDF\b/i.test(xml)) {
+                throw new Error("Odpowiedź nie jest kanałem RSS/Atom");
+              }
+
+              items = parseItems(xml);
             }
 
-            const xml = await response.text();
-
-            if (!/<rss\b|<feed\b|<rdf:RDF\b/i.test(xml)) {
-              throw new Error("Odpowiedź nie jest kanałem RSS/Atom");
-            }
-
-            const items = parseItems(xml);
             let added = 0;
 
             for (const item of items) {
@@ -418,7 +467,8 @@ if (url.pathname === "/api/test-mz-parse") {
         }
 
         const totalAdded = report.reduce(
-          (sum, item) => sum + (item.added || 0), 0
+          (sum, item) => sum + (item.added || 0),
+          0
         );
 
         return Response.json({
