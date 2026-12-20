@@ -459,8 +459,6 @@ function decodePdfLiteral(value) {
   }
   return result;
 }
-  return result;
-}
 
 function decodePdfHex(value) {
   const hex = value.replace(/\s/g, "");
