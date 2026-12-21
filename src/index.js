@@ -1,3 +1,5 @@
+import { extractText } from "unpdf";
+
 function decodeEntities(value = "") {
   return String(value)
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
@@ -427,148 +429,23 @@ function bytesToLatin1(bytes) {
   return output;
 }
 
-function decodePdfLiteral(value) {
-  let result = "";
-  for (let i = 0; i < value.length; i++) {
-    const char = value[i];
-    if (char !== "\\") {
-      result += char;
-      continue;
-    }
-
-    const next = value[++i];
-    if (next === undefined) break;
-
-    if (next === "n") result += "\n";
-    else if (next === "r") result += "\r";
-    else if (next === "t") result += "\t";
-    else if (next === "b") result += "\b";
-    else if (next === "f") result += "\f";
-    else if (next === "\n") continue;
-    else if (next === "\r") {
-      if (value[i + 1] === "\n") i++;
-    } else if (/[0-7]/.test(next)) {
-      let octal = next;
-      for (let j = 0; j < 2 && /[0-7]/.test(value[i + 1] || ""); j++) {
-        octal += value[++i];
-      }
-      result += String.fromCharCode(parseInt(octal, 8));
-    } else {
-      result += next;
-    }
-  }
-  return result;
-}
-
-function decodePdfHex(value) {
-  const hex = value.replace(/\s/g, "");
-  if (!hex) return "";
-  const padded = hex.length % 2 ? hex + "0" : hex;
-  const bytes = new Uint8Array(padded.length / 2);
-
-  for (let i = 0; i < bytes.length; i++) {
-    bytes[i] = parseInt(padded.slice(i * 2, i * 2 + 2), 16) || 0;
-  }
-
-  if (bytes.length >= 2 && bytes[0] === 0xFE && bytes[1] === 0xFF) {
-    let output = "";
-    for (let i = 2; i + 1 < bytes.length; i += 2) {
-      output += String.fromCharCode((bytes[i] << 8) | bytes[i + 1]);
-    }
-    return output;
-  }
-
-  return bytesToLatin1(bytes);
-}
-
-function extractPdfTextOperators(streamText) {
-  const output = [];
-  const textBlocks = streamText.match(/BT[\s\S]*?ET/g) || [];
-
-  for (const block of textBlocks) {
-    const tokenRegex = /\(((?:\\.|[^\\)])*)\)\s*Tj|<([0-9a-f\s]+)>\s*Tj|\[((?:[\s\S])*?)\]\s*TJ/g;
-    let match;
-
-    while ((match = tokenRegex.exec(block)) !== null) {
-      if (match[1] !== undefined) {
-        output.push(decodePdfLiteral(match[1]));
-      } else if (match[2] !== undefined) {
-        output.push(decodePdfHex(match[2]));
-      } else if (match[3] !== undefined) {
-        const arrayTokens = /\(((?:\\.|[^\\)])*)\)|<([0-9a-f\s]+)>/gi;
-        let part;
-        while ((part = arrayTokens.exec(match[3])) !== null) {
-          output.push(part[1] !== undefined
-            ? decodePdfLiteral(part[1])
-            : decodePdfHex(part[2]));
-        }
-      }
-    }
-    output.push("\n");
-  }
-
-  return output.join(" ")
-    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, " ")
-    .replace(/[ \t]+/g, " ")
-    .replace(/\n\s*/g, "\n")
-    .trim();
-}
-
-async function inflatePdfStream(bytes) {
-  if (typeof DecompressionStream === "undefined") return null;
-
-  try {
-    const stream = new Blob([bytes])
-      .stream()
-      .pipeThrough(new DecompressionStream("deflate"));
-    return new Uint8Array(await new Response(stream).arrayBuffer());
-  } catch {
-    return null;
-  }
-}
-
 async function extractPdfText(bytes) {
-  const binary = bytesToLatin1(bytes);
-  const streamRegex = /stream\r?\n/g;
-  let match;
-  const extracted = [];
+  try {
+    const result = await extractText(bytes, {
+      mergePages: true
+    });
 
-  while ((match = streamRegex.exec(binary)) !== null) {
-    const streamStart = match.index + match[0].length;
-    const streamEnd = binary.indexOf("endstream", streamStart);
-    if (streamEnd < 0) continue;
-
-    const dictionaryStart = Math.max(0, binary.lastIndexOf("<<", match.index));
-    const dictionary = binary.slice(dictionaryStart, match.index);
-    const rawEnd = binary[streamEnd - 2] === "\r" && binary[streamEnd - 1] === "\n"
-      ? streamEnd - 2
-      : binary[streamEnd - 1] === "\n" || binary[streamEnd - 1] === "\r"
-        ? streamEnd - 1
-        : streamEnd;
-
-    let streamBytes = bytes.subarray(streamStart, rawEnd);
-
-    if (/\/FlateDecode\b/.test(dictionary)) {
-      const inflated = await inflatePdfStream(streamBytes);
-      if (!inflated) continue;
-      streamBytes = inflated;
-    } else if (/\/Filter\b/.test(dictionary)) {
-      continue;
-    }
-
-    const streamText = bytesToLatin1(streamBytes);
-    const text = extractPdfTextOperators(streamText);
-    if (text) extracted.push(text);
-
-    streamRegex.lastIndex = streamEnd + 9;
-    if (extracted.join("\n").length > CONTENT_MAX_TEXT_CHARS) break;
+    return String(result.text || "")
+      .replace(/\u0000/g, "")
+      .replace(/[ \t]+\n/g, "\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .slice(0, CONTENT_MAX_TEXT_CHARS)
+      .trim();
+  } catch (error) {
+    console.error("PDF text extraction failed:", error);
+    return "";
   }
-
-  return extracted.join("\n\n")
-    .slice(0, CONTENT_MAX_TEXT_CHARS)
-    .trim();
 }
-
 async function saveArticleContent(env, record) {
   const existing = await env.DB
     .prepare(`
