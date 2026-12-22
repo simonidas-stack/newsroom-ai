@@ -895,70 +895,68 @@ function getScoreLabel(score) {
 
 function classifySourceDocument(document) {
   const title = normalizeText(document.title || "");
-  const content = normalizeText(
-    String(document.content || "").slice(0, 5000)
-  );
+  const content = normalizeText(document.content || "");
 
-  if (document.content_type === "webpage") {
-    return {
-      document_role: "article_page",
-      scope_key: "overview_2026",
-      issuer: "UOKiK",
-      classification_confidence: 0.99
-    };
-  }
+  const isWebpage = document.content_type === "webpage";
 
   const isProductList =
     title.includes("wykaz skontrolowanych produktow") ||
-    content.includes("wynik kontroli oznakowania") &&
-    content.includes("wynik badan laboratoryjnych");
+    (
+      content.includes("wynik kontroli oznakowania") &&
+      content.includes("wynik badan laboratoryjnych")
+    );
 
-  if (isProductList) {
-    const isIhKas =
-      title.includes("ih i kas") ||
-      title.includes("ih kas") ||
-      content.includes("projekt z krajowa administracja skarbowa");
-
-    return {
-      document_role: "product_list",
-      scope_key: isIhKas ? "ih_kas_2026" : "ih_2026",
-      issuer: "UOKiK / Inspekcja Handlowa",
-      classification_confidence: 0.99
-    };
-  }
-
-  const isIhKasReport =
+  const isIhKas =
     title.includes("ih i kas") ||
     title.includes("na granicy") ||
-    content.includes("wspolna kontrole") &&
-    content.includes("krajowa administracja skarbowa");
+    content.includes("projekt z krajowa administracja skarbowa") ||
+    (
+      content.includes("wspolne dzialania") &&
+      content.includes("krajowa administracja skarbowa")
+    );
 
-  if (isIhKasReport) {
-    return {
-      document_role: "main_report",
-      scope_key: "ih_kas_2026",
-      issuer: "UOKiK / IH / KAS",
-      classification_confidence: 0.99
-    };
-  }
+  let document_role = "other";
+  let scope_key = "unclassified";
+  let issuer = null;
+  let classification_confidence = 0;
+  let notes = "Nie udało się jednoznacznie sklasyfikować dokumentu.";
 
-  if (
+  if (isWebpage) {
+    document_role = "article_page";
+    scope_key = null;
+    classification_confidence = 0.90;
+    notes = "Strona internetowa artykułu. Wystawca wymaga potwierdzenia w treści.";
+  } else if (isProductList) {
+    document_role = "product_list";
+    scope_key = isIhKas ? "ih_kas_2026" : "ih_2026";
+    issuer = "UOKiK / Inspekcja Handlowa";
+    classification_confidence = 0.99;
+    notes = "Wykaz produktów z wynikami kontroli oznakowania i badań.";
+  } else if (isIhKas) {
+    document_role = "main_report";
+    scope_key = "ih_kas_2026";
+    issuer = "UOKiK / IH / KAS";
+    classification_confidence = 0.99;
+    notes = "Raport ze wspólnych działań UOKiK, IH i KAS.";
+  } else if (
     title.includes("raport ih") ||
     content.includes("kontrola inspekcji handlowej")
   ) {
-    return {
-      document_role: "main_report",
-      scope_key: "ih_2026",
-      issuer: "UOKiK / Inspekcja Handlowa",
-      classification_confidence: 0.99
-    };
+    document_role = "main_report";
+    scope_key = "ih_2026";
+    issuer = "UOKiK / Inspekcja Handlowa";
+    classification_confidence = 0.95;
+    notes = "Raport z kontroli Inspekcji Handlowej.";
   }
 
   return {
-    document_role: "other",
-    scope_key: "unclassified",
-    issuer: null,
-    classification_confidence: 0
+    document_role,
+    scope_key,
+    issuer,
+    document_date: null,
+    document_title: document.title || null,
+    classification_confidence,
+    notes
   };
 }
 // ==========================================
