@@ -255,6 +255,22 @@ test("każdy rekord ma dowody źródłowe", () => {
 });
 
 test("zakresy dowodów mieszczą się w oryginalnym tekście dokumentu", () => {
+  test("cytaty dowodowe odpowiadają dokładnym zakresom tekstu źródłowego", () => {
+  for (const document of [ihList, ihKasList]) {
+    for (const record of getRecords(document)) {
+      const evidence = record.evidence;
+
+      assert.equal(
+        document.content.slice(
+          evidence.char_start,
+          evidence.char_end
+        ),
+        evidence.quote,
+        `Niezgodny cytat w dokumencie ${document.id}, rekord ${record.record_number}`
+      );
+    }
+  }
+});
   for (const document of [ihList, ihKasList]) {
     for (const record of getRecords(document)) {
       const evidence = record.evidence;
