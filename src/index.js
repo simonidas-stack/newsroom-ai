@@ -893,6 +893,74 @@ function getScoreLabel(score) {
   return "Niski priorytet";
 }
 
+function classifySourceDocument(document) {
+  const title = normalizeText(document.title || "");
+  const content = normalizeText(
+    String(document.content || "").slice(0, 5000)
+  );
+
+  if (document.content_type === "webpage") {
+    return {
+      document_role: "article_page",
+      scope_key: "overview_2026",
+      issuer: "UOKiK",
+      classification_confidence: 0.99
+    };
+  }
+
+  const isProductList =
+    title.includes("wykaz skontrolowanych produktow") ||
+    content.includes("wynik kontroli oznakowania") &&
+    content.includes("wynik badan laboratoryjnych");
+
+  if (isProductList) {
+    const isIhKas =
+      title.includes("ih i kas") ||
+      title.includes("ih kas") ||
+      content.includes("projekt z krajowa administracja skarbowa");
+
+    return {
+      document_role: "product_list",
+      scope_key: isIhKas ? "ih_kas_2026" : "ih_2026",
+      issuer: "UOKiK / Inspekcja Handlowa",
+      classification_confidence: 0.99
+    };
+  }
+
+  const isIhKasReport =
+    title.includes("ih i kas") ||
+    title.includes("na granicy") ||
+    content.includes("wspolna kontrole") &&
+    content.includes("krajowa administracja skarbowa");
+
+  if (isIhKasReport) {
+    return {
+      document_role: "main_report",
+      scope_key: "ih_kas_2026",
+      issuer: "UOKiK / IH / KAS",
+      classification_confidence: 0.99
+    };
+  }
+
+  if (
+    title.includes("raport ih") ||
+    content.includes("kontrola inspekcji handlowej")
+  ) {
+    return {
+      document_role: "main_report",
+      scope_key: "ih_2026",
+      issuer: "UOKiK / Inspekcja Handlowa",
+      classification_confidence: 0.99
+    };
+  }
+
+  return {
+    document_role: "other",
+    scope_key: "unclassified",
+    issuer: null,
+    classification_confidence: 0
+  };
+}
 // ==========================================
 // WORKER
 // ==========================================
