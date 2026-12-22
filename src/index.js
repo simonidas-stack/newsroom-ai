@@ -923,7 +923,7 @@ function classifySourceDocument(document) {
 
   if (isWebpage) {
     document_role = "article_page";
-    scope_key = null;
+    scope_key = general;
     classification_confidence = 0.90;
     notes = "Strona internetowa artykułu. Wystawca wymaga potwierdzenia w treści.";
   } else if (isProductList) {
