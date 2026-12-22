@@ -255,22 +255,33 @@ test("każdy rekord ma dowody źródłowe", () => {
 });
 
 test("zakresy dowodów mieszczą się w oryginalnym tekście dokumentu", () => {
-  test("cytaty dowodowe odpowiadają dokładnym zakresom tekstu źródłowego", () => {
+  for (const document of [ihList, ihKasList]) {
+    for (const record of getRecords(document)) {
+      const evidence = record.evidence;
+
+      if (Number.isInteger(evidence.char_start) &&
+          Number.isInteger(evidence.char_end)) {
+        assert.ok(evidence.char_start >= 0);
+        assert.ok(evidence.char_end >= evidence.char_start);
+        assert.ok(evidence.char_end <= document.content.length);
+      }
+    }
+  }
+});
+
+test("cytaty dowodowe odpowiadają dokładnym zakresom tekstu źródłowego", () => {
   for (const document of [ihList, ihKasList]) {
     for (const record of getRecords(document)) {
       const evidence = record.evidence;
 
       assert.equal(
-        document.content.slice(
-          evidence.char_start,
-          evidence.char_end
-        ),
+        document.content.slice(evidence.char_start, evidence.char_end),
         evidence.quote,
         `Niezgodny cytat w dokumencie ${document.id}, rekord ${record.record_number}`
       );
     }
   }
-});
+});;
   for (const document of [ihList, ihKasList]) {
     for (const record of getRecords(document)) {
       const evidence = record.evidence;
