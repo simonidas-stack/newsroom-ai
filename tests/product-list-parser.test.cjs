@@ -157,7 +157,58 @@ test("wszystkie rozpoznane prawidłowe EAN mają 13 cyfr", () => {
     }
   }
 });
+test("parser rozpoznaje modele we wszystkich 30 rekordach", () => {
+  const expected = {
+    3: [
+      "ATLO-CD04",
+      "HXAC03",
+      "DS-C01",
+      "SHC-07D",
+      "PD-8826",
+      "DCA001",
+      "K7DCO",
+      "K5DCO",
+      "CD-18A2v355/B",
+      "CD-72A2v755/B",
+      "OR-DC-638",
+      "DC-11",
+      "SHC-10W",
+      "CTW-07",
+      "CTW-10"
+    ],
+    5: [
+      "CY-189",
+      "FP2J6000EU",
+      "VA 0479",
+      "VA 0480",
+      "JA998",
+      "52644",
+      "CS01A",
+      "RB-0900",
+      "115206",
+      "DC-9",
+      "OR-DC-639",
+      "DC-6",
+      "CTW-08B",
+      "CTW-06",
+      "CTW-07"
+    ]
+  };
 
+  for (const document of [ihList, ihKasList]) {
+    const records = getRecords(document);
+
+    for (const record of records) {
+      const expectedModel = expected[document.id][record.record_number - 1];
+
+      assert.equal(
+        fields(record).model_raw,
+        expectedModel,
+        `Błędny model w dokumencie ${document.id}, rekord ${record.record_number}`
+      );
+    }
+  }
+});
 test("parser rozpoznaje adresy we wszystkich rekordach obu wykazów", () => {
   for (const document of [ihList, ihKasList]) {
     for (const record of getRecords(document)) {
