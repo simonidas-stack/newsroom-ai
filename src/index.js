@@ -607,12 +607,9 @@ async function fetchAndStoreArticleContent(env, article) {
 function normalizeText(value = "") {
   return String(value)
     .toLowerCase()
+    .replace(/ł/g, "l")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "");
-}
-
-function includesAny(text, words) {
-  return words.some(word => text.includes(normalizeText(word)));
 }
 
 function calculateScore(article) {
