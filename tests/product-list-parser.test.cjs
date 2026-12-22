@@ -282,7 +282,21 @@ test("cytaty dowodowe odpowiadają dokładnym zakresom tekstu źródłowego", ()
     }
   }
 });
-  
+  test("zakresy dowodowe rekordow sa uporzadkowane i nie nakladaja sie", () => {
+  for (const document of [ihList, ihKasList]) {
+    const records = getRecords(document);
+
+    for (let i = 1; i < records.length; i++) {
+      const previous = records[i - 1].evidence;
+      const current = records[i].evidence;
+
+      assert.ok(
+        current.char_start >= previous.char_end,
+        `Nakladajace sie lub nieuporzadkowane zakresy w dokumencie ${document.id}, rekord ${records[i].record_number}`
+      );
+    }
+  }
+});
 
 test("parser nie modyfikuje oryginalnej treści dokumentów", () => {
   for (const document of [ihList, ihKasList]) {
