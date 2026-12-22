@@ -183,33 +183,37 @@ function extractModel(productDescription) {
     .map(line => line.trim())
     .filter(Boolean);
 
-  // Usuwamy numer porządkowy rekordu.
   if (lines.length > 0) {
     lines[0] = lines[0].replace(/^\d+\s*/, "");
   }
 
-  // EAN i jego etykieta nie są częścią opisu modelu.
-  const text = lines
-    .join(" ")
+  // Łączymy identyfikatory przerwane na końcu wiersza.
+  let text = lines.join(" ");
+
+  text = text
+    .replace(/-\s+/g, "-")
+    .replace(/\s*[–—]\s*/g, "-")
     .replace(/\b(?:kod\s*)?EAN\b.*$/i, "")
     .replace(/\b(?:Batch\s*No\.?|LOT)\s*:?\s*[A-Z0-9-]+/gi, "")
     .replace(/\s+/g, " ")
     .trim();
 
-  // Najpierw szukamy jawnej etykiety "model".
-  const labeled = text.match(/\bmodel\s+([A-Z0-9][A-Z0-9./ -]*)/i);
+  const candidatePattern =
+    /\b[A-Z]{1,8}(?:-[A-Z0-9]{1,15})+(?:\/[A-Z0-9]+)?\b|\b[A-Z]{1,6}\d[A-Z0-9]*(?:\/[A-Z0-9]+)?\b|\b[A-Z]{1,4}\s+\d{3,6}\b|\b\d{5,6}\b/g;
+
+  // Najpierw szukamy modelu wskazanego jawną etykietą.
+  const labeled = text.match(/\bmodel\s+(.+?)(?=,|$)/i);
 
   if (labeled) {
-    return labeled[1]
-      .split(",")[0]
-      .trim()
-      .replace(/[.,;]+$/, "");
+    const candidates = labeled[1].match(candidatePattern);
+
+    if (candidates && candidates.length > 0) {
+      return candidates[0].trim();
+    }
   }
 
-  // Następnie szukamy identyfikatora produktu.
-  const candidates = text.match(
-    /\b[A-Z]{1,6}(?:-[A-Z0-9]+)+\/?[A-Z0-9]*\b|\b[A-Z]{1,5}\d[A-Z0-9]*(?:\/[A-Z0-9]+)?\b|\b\d{5,6}\b/g
-  );
+  // Następnie szukamy identyfikatorów w opisie produktu.
+  const candidates = text.match(candidatePattern);
 
   if (!candidates || candidates.length === 0) {
     return null;
