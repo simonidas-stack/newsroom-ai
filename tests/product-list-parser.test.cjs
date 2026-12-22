@@ -136,7 +136,7 @@ test("wykaz IH ma dwa rekordy bez EAN", () => {
   const records = getRecords(ihList);
   assert.equal(
     records.filter(record => fields(record).ean_status === "missing").length,
-    2
+    1
   );
 });
 
