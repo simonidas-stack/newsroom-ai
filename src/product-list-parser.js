@@ -417,6 +417,7 @@ function parseProductListDocument(document) {
 }
 
 module.exports = {
-  parseProductListDocument
+  parseProductListDocument,
+  extractModel
 };
 
