@@ -132,7 +132,7 @@ test("wykaz IH zachowuje EAN z nieprawidłową długością", () => {
   assert.equal(fields(record).ean_status, "invalid");
 });
 
-test("wykaz IH ma dwa rekordy bez EAN", () => {
+test("wykaz IH ma jeden rekord bez EAN", () => {
   const records = getRecords(ihList);
   assert.equal(
     records.filter(record => fields(record).ean_status === "missing").length,
