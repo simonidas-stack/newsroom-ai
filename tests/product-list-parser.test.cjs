@@ -281,20 +281,8 @@ test("cytaty dowodowe odpowiadają dokładnym zakresom tekstu źródłowego", ()
       );
     }
   }
-});;
-  for (const document of [ihList, ihKasList]) {
-    for (const record of getRecords(document)) {
-      const evidence = record.evidence;
-
-      if (Number.isInteger(evidence.char_start) &&
-          Number.isInteger(evidence.char_end)) {
-        assert.ok(evidence.char_start >= 0);
-        assert.ok(evidence.char_end >= evidence.char_start);
-        assert.ok(evidence.char_end <= document.content.length);
-      }
-    }
-  }
 });
+  
 
 test("parser nie modyfikuje oryginalnej treści dokumentów", () => {
   for (const document of [ihList, ihKasList]) {
