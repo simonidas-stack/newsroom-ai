@@ -891,59 +891,100 @@ function getScoreLabel(score) {
 }
 
 
+
 function classifySourceDocument(document) {
   const title = normalizeText(document.title || "");
   const content = normalizeText(document.content || "");
+  const fullText = `${title} ${content}`;
 
   const isWebpage = document.content_type === "webpage";
 
+  // Rodzaj dokumentu rozpoznajemy niezależnie od wystawcy.
+  const hasProductTableHeaders =
+    content.includes("wynik kontroli oznakowania") &&
+    content.includes("wynik badan laboratoryjnych");
+
   const isProductList =
     title.includes("wykaz skontrolowanych produktow") ||
+    hasProductTableHeaders;
+
+  const isReport =
+    title.includes("raport") ||
+    title.includes("sprawozdanie") ||
+    content.includes("raport z kontroli");
+
+  // Rozpoznanie instytucji wymaga konkretnych przesłanek.
+  const mentionsIH =
+    fullText.includes("inspekcja handlowa") ||
+    /\bih\b/.test(title) ||
+    title.includes("raport ih");
+
+  const mentionsKAS =
+    fullText.includes("krajowa administracja skarbowa") ||
+    /\bkas\b/.test(title) ||
+    title.includes("ih i kas");
+
+  const isJointIHKAS =
+    mentionsIH &&
+    mentionsKAS &&
     (
-      content.includes("wynik kontroli oznakowania") &&
-      content.includes("wynik badan laboratoryjnych")
+      title.includes("ih i kas") ||
+      content.includes("wspolne dzialania") ||
+      content.includes("projekt z krajowa administracja skarbowa")
     );
 
-  const isIhKas =
-    title.includes("ih i kas") ||
-    title.includes("na granicy") ||
-    content.includes("projekt z krajowa administracja skarbowa") ||
-    (
-      content.includes("wspolne dzialania") &&
-      content.includes("krajowa administracja skarbowa")
-    );
+  const isIHControl =
+    mentionsIH && !isJointIHKAS;
 
   let document_role = "other";
   let scope_key = "unclassified";
   let issuer = null;
-  let notes = "Nie udało się jednoznacznie sklasyfikować dokumentu.";
+  let notes = "Nie udało się jednoznacznie ustalić rodzaju dokumentu ani jego zakresu.";
 
+  // Strona artykułu nie jest automatycznie dokumentem wystawionym
+  // przez instytucję, którą opisuje.
   if (isWebpage) {
     document_role = "article_page";
     scope_key = "general";
-    notes = "Strona artykułu. Może opisywać kilka zakresów kontroli; wystawca wymaga potwierdzenia.";
-  } else if (isProductList) {
-    document_role = "product_list";
-    scope_key = isIhKas ? "ih_kas_2026" : "ih_2026";
-    issuer = isIhKas
-      ? "UOKiK / IH / KAS"
-      : "UOKiK / Inspekcja Handlowa";
-    notes = "Wykaz produktów z wynikami kontroli oznakowania i badań.";
-  } else if (isIhKas) {
-    document_role = "main_report";
-    scope_key = "ih_kas_2026";
-    issuer = "UOKiK / IH / KAS";
-    notes = "Raport ze wspólnych działań UOKiK, IH i KAS.";
-  } else if (
-    title.includes("raport ih") ||
-    content.includes("kontrola inspekcji handlowej")
-  ) {
-    document_role = "main_report";
-    scope_key = "ih_2026";
-    issuer = "UOKiK / Inspekcja Handlowa";
-    notes = "Raport z kontroli Inspekcji Handlowej.";
+    notes = "Strona artykułu. Może opisywać kilka zakresów tematycznych lub kontroli.";
   }
 
+  // Wykazy produktów rozpoznajemy na podstawie ich struktury,
+  // a nie nazwy instytucji.
+  else if (isProductList) {
+    document_role = "product_list";
+
+    if (isJointIHKAS) {
+      scope_key = "ih_kas_2026";
+      issuer = "UOKiK / IH / KAS";
+      notes = "Wykaz produktów związany ze wspólnymi działaniami IH i KAS.";
+    } else if (isIHControl) {
+      scope_key = "ih_2026";
+      issuer = "UOKiK / Inspekcja Handlowa";
+      notes = "Wykaz produktów związany z kontrolą Inspekcji Handlowej.";
+    } else {
+      notes = "Rozpoznano wykaz produktów, ale nie ustalono instytucji ani zakresu kontroli.";
+    }
+  }
+
+  // Raporty.
+  else if (isReport) {
+    document_role = "main_report";
+
+    if (isJointIHKAS) {
+      scope_key = "ih_kas_2026";
+      issuer = "UOKiK / IH / KAS";
+      notes = "Raport dotyczący wspólnych działań IH i KAS.";
+    } else if (isIHControl) {
+      scope_key = "ih_2026";
+      issuer = "UOKiK / Inspekcja Handlowa";
+      notes = "Raport dotyczący kontroli Inspekcji Handlowej.";
+    } else {
+      notes = "Rozpoznano raport, ale nie ustalono jego wystawcy ani konkretnego zakresu.";
+    }
+  }
+
+  // Bezpieczna wartość dla wszystkich pozostałych dokumentów.
   return {
     document_role,
     scope_key,
