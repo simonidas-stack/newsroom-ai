@@ -177,7 +177,46 @@ function findStatusLine(lines) {
 
   return null;
 }
+function extractModel(productDescription) {
+  const lines = String(productDescription || "")
+    .split(/\r?\n/)
+    .map(line => line.trim())
+    .filter(Boolean);
 
+  // Usuwamy numer porządkowy rekordu.
+  if (lines.length > 0) {
+    lines[0] = lines[0].replace(/^\d+\s*/, "");
+  }
+
+  // EAN i jego etykieta nie są częścią opisu modelu.
+  const text = lines
+    .join(" ")
+    .replace(/\b(?:kod\s*)?EAN\b.*$/i, "")
+    .replace(/\b(?:Batch\s*No\.?|LOT)\s*:?\s*[A-Z0-9-]+/gi, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  // Najpierw szukamy jawnej etykiety "model".
+  const labeled = text.match(/\bmodel\s+([A-Z0-9][A-Z0-9./ -]*)/i);
+
+  if (labeled) {
+    return labeled[1]
+      .split(",")[0]
+      .trim()
+      .replace(/[.,;]+$/, "");
+  }
+
+  // Następnie szukamy identyfikatora produktu.
+  const candidates = text.match(
+    /\b[A-Z]{1,6}(?:-[A-Z0-9]+)+\/?[A-Z0-9]*\b|\b[A-Z]{1,5}\d[A-Z0-9]*(?:\/[A-Z0-9]+)?\b|\b\d{5,6}\b/g
+  );
+
+  if (!candidates || candidates.length === 0) {
+    return null;
+  }
+
+  return candidates[candidates.length - 1].trim();
+}
 function isCompanyLine(value) {
   const text = normalizeText(value);
 
