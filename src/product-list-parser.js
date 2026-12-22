@@ -198,7 +198,7 @@ function extractModel(productDescription) {
     .trim();
 
   const candidatePattern =
-    /\b[A-Z]{1,8}(?:-[A-Z0-9]{1,15})+(?:\/[A-Z0-9]+)?\b|\b[A-Z]{1,6}\d[A-Z0-9]*(?:[a-z]?\d+)?(?:\/[A-Z0-9]+)?\b|\b[A-Z]{1,4}\s+\d{3,6}\b|\b\d{5,6}\b/g;
+    /\b[A-Z]{1,8}(?:-[A-Za-z0-9]{1,15})+(?:\/[A-Za-z0-9]+)?\b|\b[A-Z]{1,6}\d[A-Za-z0-9]*(?:\/[A-Za-z0-9]+)?\b|\b[A-Z]{1,4}\s+\d{3,6}\b|\b\d{5,6}\b/g;
 
   const labeled = text.match(/\bmodel\s+(.+?)(?=,|$)/i);
 
@@ -216,15 +216,211 @@ function extractModel(productDescription) {
     return null;
   }
 
-  // Odrzucamy długie numery seryjne bez separatorów.
-  const validCandidates = candidates.filter(candidate => {
-    return !/^[A-Z]{1,3}\d{8,}$/i.test(candidate);
-  });
+  const validCandidates = candidates.filter(candidate =>
+    !/^[A-Z]{1,3}\d{8,}$/i.test(candidate)
+  );
 
   if (validCandidates.length === 0) {
     return null;
   }
 
-  return validCandidates[validCandidates.length - 1].trim();
+  return validCandidates[0].trim();
 }
+function isCompanyLine(value) {
+  const text = normalizeText(value);
+
+  return /(?:^|[\s,])(?:sp\.?\s*z\.?\s*o\.?\s*o\.?|sp\.?\s*k\.?|sp\.?\s*j\.?|s\.?\s*a\.?|b\.?\s*v\.?|limited|ltd\.?|gmbh|inc\.?|llc)\s*$/i.test(
+    text
+  );
+}
+
+function parseRecord(recordLines, document, recordNumber) {
+  const warnings = [];
+  const raw = document.content.slice(
+    recordLines[0].start,
+    recordLines[recordLines.length - 1].end
+  );
+
+  const status = findStatusLine(recordLines);
+
+  if (!status) {
+    warnings.push("Nie rozpoznano wiersza ze statusami kontroli.");
+  }
+
+  const companyIndex = recordLines.findIndex((line, index) =>
+    isCompanyLine(line.text)
+  );
+
+  let responsibleEntity = null;
+  let addressRaw = null;
+  let productDescription = null;
+
+  if (companyIndex >= 0) {
+    responsibleEntity = recordLines[companyIndex].text.trim();
+
+    const addressEnd = status ? status.index : recordLines.length;
+
+    addressRaw = recordLines
+      .slice(companyIndex + 1, addressEnd)
+      .map(line => line.text.trim())
+      .filter(Boolean)
+      .join("\n") || null;
+
+    productDescription = recordLines
+      .slice(0, companyIndex)
+      .map(line => line.text.trim())
+      .filter(Boolean)
+      .join("\n");
+  } else {
+    warnings.push("Nie udało się jednoznacznie rozpoznać podmiotu odpowiedzialnego.");
+    productDescription = recordLines
+      .map(line => line.text.trim())
+      .filter(Boolean)
+      .join("\n");
+  }
+
+  if (!addressRaw) {
+    warnings.push("Nie rozpoznano adresu podmiotu.");
+  }
+
+  const ean = extractEAN(raw);
+
+  if (ean.ean_status === "missing") {
+    warnings.push("W rekordzie nie znaleziono numeru EAN.");
+  } else if (ean.ean_status === "invalid") {
+    warnings.push("Numer EAN ma nieprawidłowy format lub sumę kontrolną.");
+  }
+
+  const modelRaw = extractModel(productDescription);
+
+  if (!modelRaw) {
+    warnings.push("Nie udało się rozpoznać modelu produktu.");
+  }
+
+  const detailsRaw = status
+    ? recordLines
+        .slice(status.index)
+        .map(line => line.text.trim())
+        .join("\n")
+        .trim()
+    : null;
+
+  const start = recordLines[0].start;
+  const end = recordLines[recordLines.length - 1].end;
+
+  return {
+    record_number: recordNumber,
+    raw_record: raw,
+    parsed_fields: {
+      product_description_raw: productDescription,
+      model_raw: modelRaw,
+      ean_raw: ean.ean_raw,
+      ean_status: ean.ean_status,
+      responsible_entity_raw: responsibleEntity,
+      address_raw: addressRaw,
+      labeling_status: status ? status.labeling_status : null,
+      laboratory_status: status ? status.laboratory_status : null,
+      details_raw: detailsRaw
+    },
+    warnings,
+    evidence: {
+      source_document_id: document.id,
+      char_start: start,
+      char_end: end,
+      quote: raw
+    }
+  };
+}
+
+function parseProductListDocument(document) {
+  if (
+    !document ||
+    typeof document.content !== "string" ||
+    !document.content.trim()
+  ) {
+    throw new Error("Nieprawidłowy dokument do analizy wykazu produktów.");
+  }
+
+  if (!isProductList(document)) {
+    throw new Error("Dokument nie został rozpoznany jako wykaz produktów.");
+  }
+
+  const classification = classifyProductList(document);
+  const lines = getLines(document.content);
+  const starts = findRecordStarts(lines);
+
+  const records = [];
+  const usedLines = new Set();
+
+  for (let i = 0; i < starts.length; i++) {
+    const current = starts[i];
+    const next = starts[i + 1];
+
+    const segmentEnd = next
+      ? next.line_index
+      : lines.length;
+
+    let recordLines = lines.slice(
+      current.line_index,
+      segmentEnd
+    );
+
+    // Oddzielamy końcowe metadane, przypisy i nagłówki
+    // od właściwych danych produktu.
+    const metadataIndex = recordLines.findIndex((line, index) =>
+      index > 0 && isMetadataLine(line.text)
+    );
+
+    if (metadataIndex >= 0) {
+      recordLines = recordLines.slice(0, metadataIndex);
+    }
+
+    while (
+      recordLines.length &&
+      !recordLines[recordLines.length - 1].text.trim()
+    ) {
+      recordLines.pop();
+    }
+
+    if (!recordLines.length) {
+      throw new Error(
+        `Nie udało się wydzielić rekordu ${current.number}.`
+      );
+    }
+
+    for (let j = 0; j < recordLines.length; j++) {
+      usedLines.add(current.line_index + j);
+    }
+
+    records.push(
+      parseRecord(recordLines, document, current.number)
+    );
+  }
+
+  const documentMetadata = lines
+    .map((line, index) => ({ line, index }))
+    .filter(item =>
+      !usedLines.has(item.index) &&
+      item.line.text.trim()
+    )
+    .map(item => ({
+      raw_text: item.line.text,
+      char_start: item.line.start,
+      char_end: item.line.end
+    }));
+
+  return {
+    document_role: classification.document_role,
+    scope_key: classification.scope_key,
+    issuer: classification.issuer,
+    document_date: null,
+    document_metadata: documentMetadata,
+    records
+  };
+}
+
+module.exports = {
+  parseProductListDocument,
+  extractModel
+};
 
