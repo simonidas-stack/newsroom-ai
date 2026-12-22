@@ -929,7 +929,9 @@ function classifySourceDocument(document) {
   } else if (isProductList) {
     document_role = "product_list";
     scope_key = isIhKas ? "ih_kas_2026" : "ih_2026";
-    issuer = "UOKiK / Inspekcja Handlowa";
+   issuer = isIhKas
+  ? "UOKiK / IH / KAS"
+  : "UOKiK / Inspekcja Handlowa";
     classification_confidence = 0.99;
     notes = "Wykaz produktów z wynikami kontroli oznakowania i badań.";
   } else if (isIhKas) {
