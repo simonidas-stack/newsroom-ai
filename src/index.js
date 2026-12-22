@@ -893,6 +893,7 @@ function getScoreLabel(score) {
   return "Niski priorytet";
 }
 
+
 function classifySourceDocument(document) {
   const title = normalizeText(document.title || "");
   const content = normalizeText(document.content || "");
@@ -918,27 +919,23 @@ function classifySourceDocument(document) {
   let document_role = "other";
   let scope_key = "unclassified";
   let issuer = null;
-  let classification_confidence = 0;
   let notes = "Nie udało się jednoznacznie sklasyfikować dokumentu.";
 
   if (isWebpage) {
     document_role = "article_page";
-    scope_key = general;
-    classification_confidence = 0.90;
-    notes = "Strona internetowa artykułu. Wystawca wymaga potwierdzenia w treści.";
+    scope_key = "general";
+    notes = "Strona artykułu. Może opisywać kilka zakresów kontroli; wystawca wymaga potwierdzenia.";
   } else if (isProductList) {
     document_role = "product_list";
     scope_key = isIhKas ? "ih_kas_2026" : "ih_2026";
-   issuer = isIhKas
-  ? "UOKiK / IH / KAS"
-  : "UOKiK / Inspekcja Handlowa";
-    classification_confidence = 0.99;
+    issuer = isIhKas
+      ? "UOKiK / IH / KAS"
+      : "UOKiK / Inspekcja Handlowa";
     notes = "Wykaz produktów z wynikami kontroli oznakowania i badań.";
   } else if (isIhKas) {
     document_role = "main_report";
     scope_key = "ih_kas_2026";
     issuer = "UOKiK / IH / KAS";
-    classification_confidence = 0.99;
     notes = "Raport ze wspólnych działań UOKiK, IH i KAS.";
   } else if (
     title.includes("raport ih") ||
@@ -947,7 +944,6 @@ function classifySourceDocument(document) {
     document_role = "main_report";
     scope_key = "ih_2026";
     issuer = "UOKiK / Inspekcja Handlowa";
-    classification_confidence = 0.95;
     notes = "Raport z kontroli Inspekcji Handlowej.";
   }
 
@@ -957,10 +953,11 @@ function classifySourceDocument(document) {
     issuer,
     document_date: null,
     document_title: document.title || null,
-    classification_confidence,
+    classification_confidence: null,
     notes
   };
 }
+
 // ==========================================
 // WORKER
 // ==========================================
