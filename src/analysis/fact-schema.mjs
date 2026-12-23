@@ -90,7 +90,6 @@ export function validateFact(fact) {
   }
 
   if (
-    fact.verification_status !== null &&
     fact.verification_status !== undefined &&
     !FACT_VERIFICATION_STATUSES.includes(fact.verification_status)
   ) {
