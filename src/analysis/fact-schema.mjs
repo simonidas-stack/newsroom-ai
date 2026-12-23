@@ -52,6 +52,9 @@ export function validateFact(fact) {
     "date_to"
   ].some(field => fact[field] !== null && fact[field] !== undefined) ||
     (typeof fact.value_text === "string" && fact.value_text.trim() !== "");
+
+  if (!hasValue) {
+    errors.push("Fact must contain at least one value.");
   }
 
   if (
