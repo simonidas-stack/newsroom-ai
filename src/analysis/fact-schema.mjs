@@ -43,17 +43,14 @@ export function validateFact(fact) {
     }
   }
 
-  const hasValue = [
-    "value_text",
+   const hasValue = [
     "value_number",
     "numerator",
     "denominator",
     "date_from",
     "date_to"
-  ].some(field => fact[field] !== null && fact[field] !== undefined);
-
-  if (!hasValue) {
-    errors.push("Fact must contain at least one value.");
+  ].some(field => fact[field] !== null && fact[field] !== undefined) ||
+    (typeof fact.value_text === "string" && fact.value_text.trim() !== "");
   }
 
   if (
