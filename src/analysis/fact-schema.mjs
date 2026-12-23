@@ -119,10 +119,28 @@ export function validateFact(fact) {
     }
   }
 
+   for (const field of ["date_from", "date_to"]) {
+    const value = fact[field];
+
+    if (value !== null && value !== undefined) {
+      const validFormat =
+        typeof value === "string" &&
+        /^\d{4}-\d{2}-\d{2}$/.test(value);
+
+      const validDate = validFormat &&
+        !Number.isNaN(Date.parse(`${value}T00:00:00.000Z`)) &&
+        new Date(`${value}T00:00:00.000Z`).toISOString().slice(0, 10) === value;
+
+      if (!validDate) {
+        errors.push(`${field} must be a valid date in YYYY-MM-DD format.`);
+      }
+    }
+  }
+
   if (
-    fact.date_from &&
-    fact.date_to &&
-    fact.date_to < fact.date_from
+    typeof fact.date_from === "string" &&
+    typeof fact.date_to === "string" &&
+    fact.date_from > fact.date_to
   ) {
     errors.push("date_to cannot be earlier than date_from.");
   }
