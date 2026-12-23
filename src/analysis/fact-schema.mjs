@@ -19,7 +19,8 @@ const REQUIRED_TEXT_FIELDS = [
   "scope_key",
   "evidence_quote"
 ];
-
+// confidence measures extraction accuracy, not the truth of the fact.
+// Factual verification is represented separately by verification_status.
 const NUMERIC_FIELDS = [
   "value_number",
   "numerator",
