@@ -1,5 +1,5 @@
 import { extractText } from "unpdf";
-
+import { factsStatement } from "./analysis/product-facts.mjs";
 function decodeEntities(value = "") {
   return String(value)
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
@@ -1001,7 +1001,7 @@ function classifySourceDocument(document) {
 // ==========================================
 // WORKER
 // ==========================================
-const ANALYSIS_VERSION = "classify-1";
+const ANALYSIS_VERSION = "facts-1";
 
 async function analyzeArticle(env, articleId) {
   const existing = await env.DB
@@ -1033,7 +1033,8 @@ async function analyzeArticle(env, articleId) {
         .bind(articleId, analysisId, content.id, d.document_role, d.scope_key,
           d.issuer, d.document_date, d.document_title, d.classification_confidence, d.notes);
     });
-    statements.push(env.DB
+        statements.push(factsStatement(env, analysisId, contents, classifySourceDocument));
+statements.push(env.DB
       .prepare("UPDATE analysis_runs SET status = 'completed', completed_at = CURRENT_TIMESTAMP WHERE id = ?")
       .bind(analysisId));
     await env.DB.batch(statements);
