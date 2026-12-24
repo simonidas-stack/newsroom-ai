@@ -1001,7 +1001,52 @@ function classifySourceDocument(document) {
 // ==========================================
 // WORKER
 // ==========================================
+const ANALYSIS_VERSION = "classify-1";
 
+async function analyzeArticle(env, articleId) {
+  const existing = await env.DB
+    .prepare("SELECT id FROM analysis_runs WHERE article_id = ? AND algorithm_version = ? AND status = 'completed' LIMIT 1")
+    .bind(articleId, ANALYSIS_VERSION)
+    .first();
+  if (existing) return { status: "already_analyzed", analysis_id: existing.id };
+
+  const contents = (await env.DB
+    .prepare("SELECT id, content_type, title, content FROM article_contents WHERE article_id = ? AND extraction_status = 'success' ORDER BY id")
+    .bind(articleId)
+    .all()).results;
+  if (!contents.length) return { status: "no_content" };
+
+  const run = await env.DB
+    .prepare("INSERT INTO analysis_runs (article_id, algorithm_version, status, started_at) VALUES (?, ?, 'processing', CURRENT_TIMESTAMP)")
+    .bind(articleId, ANALYSIS_VERSION)
+    .run();
+  const analysisId = run.meta.last_row_id;
+
+  try {
+    const statements = contents.map(content => {
+      const d = classifySourceDocument(content);
+      return env.DB
+        .prepare(`INSERT INTO source_documents
+          (article_id, analysis_id, article_content_id, document_role, scope_key,
+           issuer, document_date, document_title, classification_confidence, notes)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .bind(articleId, analysisId, content.id, d.document_role, d.scope_key,
+          d.issuer, d.document_date, d.document_title, d.classification_confidence, d.notes);
+    });
+    statements.push(env.DB
+      .prepare("UPDATE analysis_runs SET status = 'completed', completed_at = CURRENT_TIMESTAMP WHERE id = ?")
+      .bind(analysisId));
+    await env.DB.batch(statements);
+  } catch (error) {
+    await env.DB
+      .prepare("UPDATE analysis_runs SET status = 'error', error_message = ? WHERE id = ?")
+      .bind(String(error.message).slice(0, 500), analysisId)
+      .run();
+    throw error;
+  }
+
+  return { status: "completed", analysis_id: analysisId, documents: contents.length };
+}
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -1475,7 +1520,17 @@ if (url.pathname === "/api/editorial-drafts" && request.method === "POST") {
     }, { status: 500 });
   }
 }
-
+    if (url.pathname === "/api/analyze" && request.method === "POST") {
+      try {
+        const articleId = Number(url.searchParams.get("article_id"));
+        if (!Number.isInteger(articleId) || articleId <= 0) {
+          return Response.json({ status: "error", message: "Błędne article_id" }, { status: 400 });
+        }
+        return Response.json(await analyzeArticle(env, articleId));
+      } catch (error) {
+        return Response.json({ status: "error", message: error.message }, { status: 500 });
+      }
+    }
     // LISTA ARTYKUŁÓW
 
     if (url.pathname === "/api/articles") {
