@@ -611,7 +611,9 @@ function normalizeText(value = "") {
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "");
 }
-
+function includesAny(text, words) {
+  return words.some(word => text.includes(word));
+}
 function calculateScore(article) {
   const title = normalizeText(article.title || "");
   const summary = normalizeText(article.summary || "");
