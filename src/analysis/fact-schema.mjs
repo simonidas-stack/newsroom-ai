@@ -64,7 +64,13 @@ export function validateFact(fact) {
   ) {
     errors.push("value_text must be a string or null.");
   }
-
+  if (
+    fact.unit !== null &&
+    fact.unit !== undefined &&
+    typeof fact.unit !== "string"
+  ) {
+    errors.push("unit must be a string or null.");
+  }
   for (const field of NUMERIC_FIELDS) {
     const value = fact[field];
 
@@ -122,8 +128,8 @@ export function validateFact(fact) {
     }
   }
 
-   for (const field of ["date_from", "date_to"]) {
-    const value = fact[field];
+  for (const field of ["date_from", "date_to"]) {
+  const value = fact[field];
 
     if (value !== null && value !== undefined) {
       const validFormat =
