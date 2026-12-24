@@ -50,3 +50,23 @@ export function selectEditorialCandidates(articles, limit = 20) {
 
   return result;
 }
+export function inspectEditorialMetadata(article) {
+  const requiredFields = [
+    "title",
+    "url",
+    "source_name",
+    "published_at"
+  ];
+
+  const missingFields = requiredFields.filter(field => {
+    const value = article?.[field];
+
+    return value == null ||
+      (typeof value === "string" && value.trim() === "");
+  });
+
+  return {
+    complete: missingFields.length === 0,
+    missing_fields: missingFields
+  };
+}
