@@ -106,8 +106,7 @@ test("akceptuje dozwolone statusy", () => {
   }
 });
 
-test("odrzuca nieznane statusy", () => {
-  test("obsługuje brak verification_status i odrzuca null", () => {
+test("obsługuje brak verification_status i odrzuca null", () => {
   const missingStatus = validFact();
   delete missingStatus.verification_status;
 
@@ -125,6 +124,8 @@ test("odrzuca nieznane statusy", () => {
 
   assert.deepEqual(validateFact(validStatus), []);
 });
+
+test("odrzuca nieznane statusy", () => {
   const fact = validFact();
   fact.verification_status = "unknown";
   fact.test_status = "unknown";
