@@ -7,7 +7,7 @@ import {
   FACT_TEST_STATUSES
 } from "../src/analysis/fact-schema.mjs";
 
-function validFact() {
+function validFact(overrides = {}) {
   return {
     fact_type: "amount",
     subject: "benefit",
@@ -15,12 +15,13 @@ function validFact() {
     value_number: 1500,
     unit: "PLN",
     scope_key: "general",
-    evidence_quote: "Kwota świadczenia wynosi 1500 zł.",
+    evidence_quote: "Kwota swiadczenia wynosi 1500 zl.",
     confidence: 0.95,
     verification_status: "unverified",
     test_status: "not_applicable",
     char_start: 0,
-    char_end: 40
+    char_end: 40,
+    ...overrides
   };
 }
 
