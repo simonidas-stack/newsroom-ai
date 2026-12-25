@@ -50,8 +50,8 @@ const facts = [
     date_to: "2026-12-31",
     scope_key: "article_10",
     evidence_quote: "120 przypadków",
-    char_start: 32,
-    char_end: 46,
+    char_start: 23,
+    char_end: 37,
     confidence: 0.95,
     verification_status: "supported",
     test_status: "passed"
@@ -72,8 +72,8 @@ const facts = [
     date_to: null,
     scope_key: "article_10",
     evidence_quote: "odnotowano",
-    char_start: 19,
-    char_end: 29,
+    char_start: 12,
+    char_end: 22,
     confidence: 0.8,
     verification_status: "unverified",
     test_status: "not_tested"
