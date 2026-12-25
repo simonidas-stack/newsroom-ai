@@ -1643,10 +1643,12 @@ if (url.pathname === "/api/editorial-drafts" && request.method === "POST") {
           try {
             let items = [];
 
-            if (isMZSource(source)) {
+                      if (isMZSource(source)) {
               items = await fetchMZArticles(20);
             } else if (isNFZSource(source)) {
               items = await fetchNFZArticles(20);
+            } else if (isCzystePowietrzeSource(source)) {
+              items = await fetchCzystePowietrzeArticles();
             } else {
               const response = await fetch(source.url, {
                 headers: {
