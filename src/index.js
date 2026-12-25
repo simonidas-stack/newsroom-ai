@@ -1,3 +1,4 @@
+import { saveArticleContent } from "./analysis/article-content-store.mjs";
 import { extractText } from "unpdf";
 import { factsStatement } from "./analysis/product-facts.mjs";
 function decodeEntities(value = "") {
@@ -445,54 +446,6 @@ async function extractPdfText(bytes) {
     console.error("PDF text extraction failed:", error);
     return "";
   }
-}
-async function saveArticleContent(env, record) {
-  const existing = await env.DB
-    .prepare(`
-      SELECT id FROM article_contents
-      WHERE article_id = ? AND source_url = ?
-      ORDER BY id DESC LIMIT 1
-    `)
-    .bind(record.article_id, record.source_url)
-    .first();
-
-  if (existing) {
-    await env.DB
-      .prepare(`
-        UPDATE article_contents
-        SET content_type = ?, title = ?, content = ?,
-            extraction_status = ?, extracted_at = CURRENT_TIMESTAMP
-        WHERE id = ?
-      `)
-      .bind(
-        record.content_type,
-        record.title || null,
-        record.content || null,
-        record.extraction_status,
-        existing.id
-      )
-      .run();
-
-    return existing.id;
-  }
-
-  const inserted = await env.DB
-    .prepare(`
-      INSERT INTO article_contents
-      (article_id, content_type, title, source_url, content, extraction_status)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `)
-    .bind(
-      record.article_id,
-      record.content_type,
-      record.title || null,
-      record.source_url,
-      record.content || null,
-      record.extraction_status
-    )
-    .run();
-
-  return inserted.meta?.last_row_id || null;
 }
 
 async function fetchAndStoreArticleContent(env, article) {
