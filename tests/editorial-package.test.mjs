@@ -106,7 +106,15 @@ function createPackage(overrides = {}) {
 
 test("1. tworzy kompletny pakiet", () => {
   const result = createPackage();
+ const warnings = JSON.parse(result.warnings);
 
+  assert.equal(
+    warnings.some(
+      warning => warning.type === "evidence_range_mismatch"
+    ),
+    false,
+    "Poprawne cytaty i zakresy nie powinny generować ostrzeżenia."
+  );
   assert.equal(result.article_id, 10);
   assert.equal(result.analysis_id, 123);
   assert.equal(result.package_version, 1);
