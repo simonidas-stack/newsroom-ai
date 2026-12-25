@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  selectEditorialCandidates
+  selectEditorialCandidates,
+  inspectEditorialMetadata
 } from "../src/analysis/editorial-candidates.mjs";
 
 function article(id, category, score = 50) {
@@ -69,4 +70,44 @@ test("4. Ten sam artykuł nie występuje dwa razy", () => {
   const ids = result.map(item => item.id);
 
   assert.equal(new Set(ids).size, ids.length);
+});
+test("5. Kompletne metadane są rozpoznawane poprawnie", () => {
+  const article = {
+    title: "Zmiany w programie",
+    url: "https://example.com/artykul",
+    source_name: "Ministerstwo",
+    published_at: "2026-12-25"
+  };
+
+  assert.deepEqual(inspectEditorialMetadata(article), {
+    complete: true,
+    missing_fields: []
+  });
+});
+
+test("6. Brakujące metadane są wskazywane", () => {
+  const article = {
+    title: "Zmiany w programie",
+    url: "https://example.com/artykul"
+  };
+
+  assert.deepEqual(inspectEditorialMetadata(article), {
+    complete: false,
+    missing_fields: ["source_name", "published_at"]
+  });
+});
+
+test("7. Kontrola metadanych nie zmienia oryginalnego artykułu", () => {
+  const article = {
+    title: "Zmiany w programie",
+    url: "https://example.com/artykul",
+    source_name: "",
+    published_at: null
+  };
+
+  const original = structuredClone(article);
+
+  inspectEditorialMetadata(article);
+
+  assert.deepEqual(article, original);
 });
