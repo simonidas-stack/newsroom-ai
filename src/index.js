@@ -1660,6 +1660,44 @@ if (url.pathname === "/api/editorial-drafts" && request.method === "POST") {
     }, { status: 500 });
   }
 }
+    
+if (
+  url.pathname === "/api/editorial-packages" &&
+  request.method === "POST"
+) {
+  try {
+    const articleId = Number(url.searchParams.get("article_id"));
+
+    if (!Number.isInteger(articleId) || articleId <= 0) {
+      return Response.json({
+        status: "error",
+        message: "Nieprawidłowy article_id"
+      }, { status: 400 });
+    }
+
+    const result = await createEditorialPackage(env, articleId);
+
+    if (result.status === "article_not_found") {
+      return Response.json(result, { status: 404 });
+    }
+
+    if (
+      result.status === "analysis_not_found" ||
+      result.status === "no_source_documents"
+    ) {
+      return Response.json(result, { status: 409 });
+    }
+
+    return Response.json(result, { status: 201 });
+
+  } catch (error) {
+    return Response.json({
+      status: "error",
+      message: error.message
+    }, { status: 500 });
+  }
+}
+
     if (url.pathname === "/api/analyze" && request.method === "POST") {
       try {
         const articleId = Number(url.searchParams.get("article_id"));
