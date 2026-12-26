@@ -1003,6 +1003,190 @@ statements.push(env.DB
 
   return { status: "completed", analysis_id: analysisId, documents: contents.length };
 }
+
+async function createEditorialPackage(env, articleId) {
+  const article = await env.DB
+    .prepare(`
+      SELECT id, title, url, summary, published_at
+      FROM articles
+      WHERE id = ?
+    `)
+    .bind(articleId)
+    .first();
+
+  if (!article) {
+    return { status: "article_not_found" };
+  }
+
+  const analysis = await env.DB
+    .prepare(`
+      SELECT id
+      FROM analysis_runs
+      WHERE article_id = ?
+        AND algorithm_version = ?
+        AND status = 'completed'
+      ORDER BY completed_at DESC, id DESC
+      LIMIT 1
+    `)
+    .bind(articleId, ANALYSIS_VERSION)
+    .first();
+
+  if (!analysis) {
+    return { status: "analysis_not_found" };
+  }
+
+  const analysisId = analysis.id;
+
+  const documentsResult = await env.DB
+    .prepare(`
+      SELECT
+        sd.id,
+        sd.article_id,
+        sd.analysis_id,
+        sd.article_content_id,
+        sd.document_role,
+        sd.scope_key,
+        sd.issuer,
+        sd.document_date,
+        sd.document_title,
+        sd.classification_confidence,
+        sd.notes,
+        ac.content_type,
+        ac.source_url,
+        ac.extraction_status,
+        ac.extracted_at,
+        ac.content
+      FROM source_documents sd
+      JOIN article_contents ac
+        ON ac.id = sd.article_content_id
+       AND ac.article_id = sd.article_id
+      WHERE sd.article_id = ?
+        AND sd.analysis_id = ?
+      ORDER BY sd.id
+    `)
+    .bind(articleId, analysisId)
+    .all();
+
+  const documents = documentsResult.results;
+
+  if (!documents.length) {
+    return { status: "no_source_documents" };
+  }
+
+  const factsResult = await env.DB
+    .prepare(`
+      SELECT
+        id,
+        analysis_id,
+        source_document_id,
+        fact_type,
+        subject,
+        predicate,
+        value_text,
+        value_number,
+        unit,
+        numerator,
+        denominator,
+        date_from,
+        date_to,
+        scope_key,
+        evidence_quote,
+        char_start,
+        char_end,
+        confidence,
+        verification_status,
+        test_status
+      FROM source_facts
+      WHERE analysis_id = ?
+      ORDER BY id
+    `)
+    .bind(analysisId)
+    .all();
+
+  const relationsResult = await env.DB
+    .prepare(`
+      SELECT
+        id,
+        analysis_id,
+        fact_id,
+        related_fact_id,
+        relation_type,
+        explanation
+      FROM fact_relations
+      WHERE analysis_id = ?
+      ORDER BY id
+    `)
+    .bind(analysisId)
+    .all();
+
+  const versionResult = await env.DB
+    .prepare(`
+      SELECT COALESCE(MAX(package_version), 0) + 1 AS next_version
+      FROM editorial_packages
+      WHERE analysis_id = ?
+    `)
+    .bind(analysisId)
+    .first();
+
+  const packageVersion = versionResult.next_version;
+
+  const editorialPackage = buildEditorialPackage({
+    article,
+    documents,
+    facts: factsResult.results,
+    relations: relationsResult.results,
+    packageVersion,
+    analysisId
+  });
+
+  const result = await env.DB
+    .prepare(`
+      INSERT INTO editorial_packages (
+        article_id,
+        analysis_id,
+        package_version,
+        status,
+        brief,
+        source_context,
+        warnings,
+        package_json,
+        selected_facts_json,
+        character_count,
+        estimated_input_tokens,
+        prompt_version
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `)
+    .bind(
+      editorialPackage.article_id,
+      editorialPackage.analysis_id,
+      editorialPackage.package_version,
+      editorialPackage.status,
+      editorialPackage.brief,
+      editorialPackage.source_context,
+      editorialPackage.warnings,
+      editorialPackage.package_json,
+      editorialPackage.selected_facts_json,
+      editorialPackage.character_count,
+      editorialPackage.estimated_input_tokens,
+      editorialPackage.prompt_version
+    )
+    .run();
+
+  return {
+    status: "created",
+    package_id: result.meta.last_row_id,
+    article_id: articleId,
+    analysis_id: analysisId,
+    package_version: packageVersion,
+    documents: documents.length,
+    facts: factsResult.results.length,
+    relations: relationsResult.results.length,
+    character_count: editorialPackage.character_count,
+    estimated_input_tokens: editorialPackage.estimated_input_tokens
+  };
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
