@@ -1661,7 +1661,75 @@ if (url.pathname === "/api/editorial-drafts" && request.method === "POST") {
     }, { status: 500 });
   }
 }
-    
+ if (
+  url.pathname === "/api/editorial-packages/pdf" &&
+  request.method === "GET"
+) {
+  try {
+    const packageId = Number(url.searchParams.get("package_id"));
+
+    if (!Number.isInteger(packageId) || packageId <= 0) {
+      return Response.json({
+        status: "error",
+        message: "Nieprawidłowy package_id."
+      }, { status: 400 });
+    }
+
+    const editorialPackage = await env.DB
+      .prepare(`
+        SELECT
+          id,
+          article_id,
+          package_json
+        FROM editorial_packages
+        WHERE id = ?
+      `)
+      .bind(packageId)
+      .first();
+
+    if (!editorialPackage) {
+      return Response.json({
+        status: "error",
+        message: "Nie znaleziono pakietu redakcyjnego."
+      }, { status: 404 });
+    }
+
+    const fontResponse = await env.ASSETS.fetch(
+      new Request(
+        new URL("/fonts/NotoSans-Regular.ttf", request.url)
+      )
+    );
+
+    if (!fontResponse.ok) {
+      throw new Error("Nie udało się pobrać czcionki Noto Sans.");
+    }
+
+    const fontBytes = new Uint8Array(
+      await fontResponse.arrayBuffer()
+    );
+
+    const pdfBytes = await generateEditorialPdf({
+      packageJson: editorialPackage.package_json,
+      fontBytes
+    });
+
+    return new Response(pdfBytes, {
+      status: 200,
+      headers: {
+        "Content-Type": "application/pdf",
+        "Content-Disposition":
+          `attachment; filename="newsroom-package-${editorialPackage.id}.pdf"`,
+        "Cache-Control": "no-store"
+      }
+    });
+
+  } catch (error) {
+    return Response.json({
+      status: "error",
+      message: error.message
+    }, { status: 500 });
+  }
+}   
 if (
   url.pathname === "/api/editorial-packages" &&
   request.method === "POST"
