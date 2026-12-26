@@ -3,6 +3,7 @@ import { saveArticleContent } from "./analysis/article-content-store.mjs";
 import { extractText } from "unpdf";
 import { factsStatement } from "./analysis/product-facts.mjs";
 import { buildEditorialPackage } from "./analysis/editorial-package.mjs";
+import { generateEditorialPdf } from "./analysis/editorial-pdf.mjs";
 function decodeEntities(value = "") {
   return String(value)
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
