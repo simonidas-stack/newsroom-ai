@@ -403,6 +403,23 @@ test("17. zachowuje różne zakresy dokumentów", () => {
   assert.ok(
     warnings.some(
       warning =>
+        test("18. odrzuca fakt z niezgodnym scope_key dokumentu", () => {
+  const modifiedFacts = facts.map(fact =>
+    fact.id === 100
+      ? {
+          ...fact,
+          scope_key: "another_scope"
+        }
+      : fact
+  );
+
+  assert.throws(
+    () => createPackage({
+      facts: modifiedFacts
+    }),
+    /scope_key does not match source document/
+  );
+});
         warning.type === "multiple_document_scopes"
     )
   );
