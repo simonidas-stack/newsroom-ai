@@ -133,7 +133,13 @@ test("3. zachowuje status not_tested bez zamiany na wynik negatywny", () => {
 test("4. zachowuje dowody i przypisuje fakty do dokumentów przez SQL JOIN", () => {
   const { state, facts } = getFacts();
 
-  assert.ok(state.sql.includes("JOIN source_documents AS d"));
+  assert.ok(state.sql.includes("LEFT JOIN source_documents AS d"));
+
+assert.ok(
+  state.sql.includes(
+    "d.scope_key = json_extract(j.value, '$.scope_key')"
+  )
+);
 
   assert.ok(
     state.sql.includes(
