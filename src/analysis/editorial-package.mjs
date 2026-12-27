@@ -439,14 +439,18 @@ export function buildEditorialPackage({
     normalizeDocument(document, article.id, analysisId)
   );
 
-  const documentIds = uniqueById(
-    normalizedDocuments,
-    "document"
-  );
+uniqueById(normalizedDocuments, "document");
 
-  const normalizedFacts = facts.map(fact =>
-    normalizeFact(fact, documentIds, analysisId)
-  );
+const documentsById = new Map(
+  normalizedDocuments.map(document => [
+    document.id,
+    document
+  ])
+);
+
+const normalizedFacts = facts.map(fact =>
+  normalizeFact(fact, documentsById, analysisId)
+);
 
   const factIds = uniqueById(normalizedFacts, "fact");
 
