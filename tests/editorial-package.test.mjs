@@ -400,7 +400,7 @@ test("17. zachowuje różne zakresy dokumentów", () => {
 
   const warnings = JSON.parse(result.warnings);
 
-  assert.ok(
+   assert.ok(
     warnings.some(
       warning =>
         warning.type === "multiple_document_scopes"
