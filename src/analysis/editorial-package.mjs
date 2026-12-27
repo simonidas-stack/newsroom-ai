@@ -117,6 +117,7 @@ function normalizeDocument(document, articleId, analysisId) {
 }
 
 
+
 function normalizeFact(fact, documentsById, analysisId) {
   if (!fact || typeof fact !== "object") {
     throw new Error("Every fact must be an object.");
@@ -134,9 +135,7 @@ function normalizeFact(fact, documentsById, analysisId) {
     );
   }
 
-  const document = documentsById.get(
-    fact.source_document_id
-  );
+  const document = documentsById.get(fact.source_document_id);
 
   if (!document) {
     throw new Error(
@@ -220,6 +219,7 @@ function normalizeFact(fact, documentsById, analysisId) {
     test_status: testStatus
   };
 }
+
 
 function normalizeRelation(relation, factIds, analysisId) {
   if (!relation || typeof relation !== "object") {
