@@ -116,7 +116,8 @@ function normalizeDocument(document, articleId, analysisId) {
   };
 }
 
-function normalizeFact(fact, documentIds, analysisId) {
+
+function normalizeFact(fact, documentsById, analysisId) {
   if (!fact || typeof fact !== "object") {
     throw new Error("Every fact must be an object.");
   }
@@ -133,9 +134,19 @@ function normalizeFact(fact, documentIds, analysisId) {
     );
   }
 
-  if (!documentIds.has(fact.source_document_id)) {
+  const document = documentsById.get(
+    fact.source_document_id
+  );
+
+  if (!document) {
     throw new Error(
       `Fact ${fact.id} references a document outside this package.`
+    );
+  }
+
+  if (fact.scope_key !== document.scope_key) {
+    throw new Error(
+      `Fact ${fact.id} scope_key does not match source document ${document.id}.`
     );
   }
 
@@ -167,6 +178,26 @@ function normalizeFact(fact, documentIds, analysisId) {
     );
   }
 
+  if (
+    !Number.isInteger(fact.char_start) ||
+    !Number.isInteger(fact.char_end)
+  ) {
+    throw new Error(
+      `Fact ${fact.id} must include valid evidence character offsets.`
+    );
+  }
+
+  const extractedQuote = document.content.slice(
+    fact.char_start,
+    fact.char_end
+  );
+
+  if (extractedQuote !== fact.evidence_quote) {
+    throw new Error(
+      `Fact ${fact.id} evidence quote does not match its source document.`
+    );
+  }
+
   return {
     id: fact.id,
     source_document_id: fact.source_document_id,
@@ -182,8 +213,8 @@ function normalizeFact(fact, documentIds, analysisId) {
     date_to: fact.date_to ?? null,
     scope_key: fact.scope_key,
     evidence_quote: fact.evidence_quote,
-    char_start: fact.char_start ?? null,
-    char_end: fact.char_end ?? null,
+    char_start: fact.char_start,
+    char_end: fact.char_end,
     confidence: fact.confidence ?? null,
     verification_status: verificationStatus,
     test_status: testStatus
