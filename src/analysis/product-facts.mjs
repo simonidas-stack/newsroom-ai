@@ -132,9 +132,10 @@ export function factsStatement(env, analysisId, contents, classify) {
       json_extract(j.value, '$.end'),
       json_extract(j.value, '$.verification_status'),
       json_extract(j.value, '$.test_status')
-    FROM json_each(?2) AS j
-    JOIN source_documents AS d
+   FROM json_each(?2) AS j
+    LEFT JOIN source_documents AS d
       ON d.analysis_id = ?1
      AND d.article_content_id = json_extract(j.value, '$.content_id')
+     AND d.scope_key = json_extract(j.value, '$.scope_key')
   `).bind(analysisId, JSON.stringify(facts));
 }
