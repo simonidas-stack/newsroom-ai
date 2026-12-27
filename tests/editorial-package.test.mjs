@@ -210,28 +210,21 @@ test("6. generuje ostrzeżenia dla faktów nieweryfikowanych", () => {
   );
 });
 
-test("7. wykrywa niezgodność cytatu z zakresem znaków", () => {
+test("7. odrzuca fakt z cytatem niezgodnym z dokumentem", () => {
   const modifiedFacts = facts.map(fact =>
     fact.id === 100
       ? {
           ...fact,
-          evidence_quote: "Nieprawidłowy cytat"
+          evidence_quote: "Nieprawidlowy cytat"
         }
       : fact
   );
 
-  const result = createPackage({
-    facts: modifiedFacts
-  });
-
-  const warnings = JSON.parse(result.warnings);
-
-  assert.ok(
-    warnings.some(
-      warning =>
-        warning.type === "evidence_range_mismatch" &&
-        warning.fact_id === 100
-    )
+  assert.throws(
+    () => createPackage({
+      facts: modifiedFacts
+    }),
+    /evidence quote does not match its source document/
   );
 });
 
