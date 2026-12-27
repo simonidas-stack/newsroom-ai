@@ -77,7 +77,7 @@ function createDatabase() {
   return db;
 }
 
-function prepareFactsStatement() {
+function prepareFactsStatement(contents = documents) {
   let statement;
 
   const env = {
@@ -93,7 +93,7 @@ function prepareFactsStatement() {
     }
   };
 
-  factsStatement(env, 123, documents, classifyDocument);
+  factsStatement(env, 123, contents, classifyDocument);
 
   assert.ok(statement, "factsStatement must prepare an SQL statement");
 
@@ -203,6 +203,21 @@ test("4. dokument z innej analizy nie zostaje dopasowany", () => {
   insertDocument(db, 11, 5, "ih_kas_2026", 999);
 
   assert.throws(() => {
+    executeFacts(db, statement);
+  });
+
+  assert.equal(factCount(db), 0);
+
+  db.close();
+});
+
+test("5. pusta lista faktów nie zapisuje żadnych rekordów", () => {
+  const db = createDatabase();
+  const statement = prepareFactsStatement([]);
+
+  assert.deepEqual(statement.params, [123, "[]"]);
+
+  assert.doesNotThrow(() => {
     executeFacts(db, statement);
   });
 
